@@ -13,6 +13,9 @@ import time
 from pathlib import Path
 
 from .config import default_home
+from .private_files import (
+    ensure_private_directory, prepare_private_file, secure_existing_file,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS matches (
@@ -67,7 +70,14 @@ CREATE INDEX IF NOT EXISTS idx_ban_steamid ON ban_checks(steamid);
 class Store:
     def __init__(self, path: Path | str | None = None):
         self.path = Path(path) if path else default_home() / "csradar.sqlite3"
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if path is None:
+            ensure_private_directory(self.path.parent)
+        else:
+            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if str(self.path) != ":memory:":
+            prepare_private_file(self.path)
+            for suffix in ("-journal", "-wal", "-shm"):
+                secure_existing_file(f"{self.path}{suffix}")
         self.conn = sqlite3.connect(str(self.path))
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
@@ -131,6 +141,9 @@ class Store:
         return match_id
 
     def save_ban_check(self, steamid: int, info: dict) -> None:
+        days_since_ban = info.get("DaysSinceLastBan")
+        if days_since_ban is not None:
+            days_since_ban = int(days_since_ban)
         self.conn.execute(
             "INSERT INTO ban_checks (steamid, checked_at, vac_banned, game_bans, "
             "days_since_ban, community_ban, economy_ban, raw) VALUES (?,?,?,?,?,?,?,?)",
@@ -139,7 +152,7 @@ class Store:
                 int(time.time()),
                 int(bool(info.get("VACBanned"))),
                 int(info.get("NumberOfGameBans", 0) or 0),
-                int(info.get("DaysSinceLastBan", 0) or 0),
+                days_since_ban,
                 int(bool(info.get("CommunityBanned"))),
                 str(info.get("EconomyBan", "")),
                 json.dumps(info, ensure_ascii=False),
@@ -207,8 +220,12 @@ class Store:
             """
             SELECT o.steamid, o.name, o.score, o.kills, o.signals,
                    m.source, m.analyzed_at,
-                   (SELECT MAX(b.vac_banned + b.game_bans) FROM ban_checks b
-                     WHERE b.steamid = o.steamid) AS bans
+                   (SELECT MAX(CASE
+                       WHEN (b.vac_banned = 1 OR b.game_bans > 0)
+                        AND b.checked_at - COALESCE(b.days_since_ban, 0) * 86400
+                            >= m.analyzed_at
+                       THEN 1 ELSE 0 END)
+                    FROM ban_checks b WHERE b.steamid = o.steamid) AS bans
             FROM observations o JOIN matches m ON m.id = o.match_id
             """
         ).fetchall()

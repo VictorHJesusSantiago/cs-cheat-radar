@@ -24,13 +24,39 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
+import re
 import secrets
 import time
 from pathlib import Path
 
 from .ml import FEATURES
+from .private_files import write_private
 
 FORMAT_VERSION = 1
+MAX_DATASET_BYTES = 64 * 1024 * 1024
+MAX_DATASET_RECORDS = 500_000
+MAX_DATASET_FILES = 64
+MAX_DATASET_BATCH_BYTES = 128 * 1024 * 1024
+
+
+def _reject_json_constant(value: str):
+    raise ValueError(f"constante JSON nao permitida: {value}")
+
+
+def _bounded_paths(paths) -> list:
+    selected = list(paths)
+    if len(selected) > MAX_DATASET_FILES:
+        raise ValueError("o lote pode conter no maximo 64 arquivos")
+    total_bytes = 0
+    for path in selected:
+        try:
+            total_bytes += Path(path).stat().st_size
+        except OSError as exc:
+            raise ValueError(f"nao consegui ler {Path(path).name}") from exc
+        if total_bytes > MAX_DATASET_BATCH_BYTES:
+            raise ValueError("o lote de datasets excede 128 MiB")
+    return selected
 
 
 def new_salt() -> str:
@@ -78,9 +104,7 @@ def export_dataset(store, path, salt: str = "", note: str = "") -> dict:
         "positivos": len({r["p"] for r in records if r["y"]}),
         "registros": records,
     }
-    out = Path(path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    out = write_private(path, json.dumps(payload, ensure_ascii=False))
     return {
         "arquivo": str(out),
         "sal": salt,
@@ -93,13 +117,75 @@ def export_dataset(store, path, salt: str = "", note: str = "") -> dict:
 
 
 def read_dataset(path) -> dict:
-    raw = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(raw, dict) or "registros" not in raw:
+    source = Path(path)
+    if not source.is_file() or source.stat().st_size > MAX_DATASET_BYTES:
+        raise ValueError("dataset ausente ou maior que 64 MiB")
+    with source.open("rb") as stream:
+        encoded = stream.read(MAX_DATASET_BYTES + 1)
+    if len(encoded) > MAX_DATASET_BYTES:
+        raise ValueError("dataset maior que 64 MiB")
+    raw = json.loads(encoded.decode("utf-8"), parse_constant=_reject_json_constant)
+    if not isinstance(raw, dict):
         raise ValueError(f"{Path(path).name} nao e um dataset do csradar")
-    if int(raw.get("formato", 0)) > FORMAT_VERSION:
+    version = raw.get("formato")
+    if type(version) is not int or version != FORMAT_VERSION:
         raise ValueError(
-            f"o arquivo usa o formato {raw['formato']} e este programa entende "
-            f"ate o {FORMAT_VERSION}; atualize o csradar")
+            f"formato de dataset invalido ou nao suportado: {version!r}")
+
+    declared = raw.get("features")
+    records = raw.get("registros")
+    if (not isinstance(declared, list)
+            or any(not isinstance(name, str) or name not in FEATURES for name in declared)
+            or len(set(declared)) != len(declared)):
+        raise ValueError("lista de features invalida")
+    if not isinstance(records, list) or len(records) > MAX_DATASET_RECORDS:
+        raise ValueError("lista de registros ausente ou acima de 500.000 itens")
+    note = raw.get("nota", "")
+    if not isinstance(note, str) or len(note) > 500:
+        raise ValueError("nota do dataset deve ter ate 500 caracteres")
+
+    pseudonyms, positives = set(), set()
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            raise ValueError(f"registro {index} invalido")
+        pseudonym = record.get("p")
+        if not isinstance(pseudonym, str) or not re.fullmatch(r"[0-9a-f]{20}", pseudonym):
+            raise ValueError(f"pseudonimo invalido no registro {index}")
+        features = record.get("f")
+        if (not isinstance(features, dict) or not features
+                or any(name not in declared for name in features)):
+            raise ValueError(f"features invalidas no registro {index}")
+        for name, value in features.items():
+            try:
+                valid_value = (not isinstance(value, bool)
+                               and isinstance(value, (int, float))
+                               and math.isfinite(float(value))
+                               and 0 <= value <= 1)
+            except (OverflowError, ValueError):
+                valid_value = False
+            if not valid_value:
+                raise ValueError(f"valor de feature invalido no registro {index}: {name}")
+        label = record.get("y")
+        score = record.get("s")
+        if type(label) is not int or label not in (0, 1):
+            raise ValueError(f"rotulo invalido no registro {index}")
+        try:
+            valid_score = (not isinstance(score, bool)
+                           and isinstance(score, (int, float))
+                           and math.isfinite(float(score))
+                           and 0 <= score <= 100)
+        except (OverflowError, ValueError):
+            valid_score = False
+        if not valid_score:
+            raise ValueError(f"score invalido no registro {index}")
+        pseudonyms.add(pseudonym)
+        if label:
+            positives.add(pseudonym)
+
+    counts = (raw.get("observacoes"), raw.get("jogadores"), raw.get("positivos"))
+    expected = (len(records), len(pseudonyms), len(positives))
+    if any(type(value) is not int for value in counts) or counts != expected:
+        raise ValueError("contagens do dataset nao correspondem aos registros")
     return raw
 
 
@@ -122,8 +208,12 @@ def merge_for_training(store, paths) -> list:
             "y": int(entry.get("label", 0)),
         })
 
-    for index, path in enumerate(paths):
+    imported_records = 0
+    for index, path in enumerate(_bounded_paths(paths)):
         payload = read_dataset(path)
+        imported_records += len(payload["registros"])
+        if imported_records > MAX_DATASET_RECORDS:
+            raise ValueError("o lote de treino excede 500.000 registros externos")
         tag = f"ext{index}"
         for record in payload.get("registros") or []:
             features = record.get("f") or {}
@@ -140,7 +230,7 @@ def summary(paths) -> dict:
     """Resumo do que ha nos arquivos, antes de misturar com o seu banco."""
     total = positives = players = 0
     arquivos = []
-    for path in paths:
+    for path in _bounded_paths(paths):
         payload = read_dataset(path)
         total += int(payload.get("observacoes") or 0)
         positives += int(payload.get("positivos") or 0)

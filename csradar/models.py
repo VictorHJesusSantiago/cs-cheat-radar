@@ -81,7 +81,7 @@ class DemoData:
     rounds: list = field(default_factory=list)
 
     def steamids(self) -> list:
-        return sorted(self.ticks_by_player.keys())
+        return sorted(set(self.ticks_by_player) | set(self.players))
 
     def name_of(self, steamid: int) -> str:
         info = self.players.get(steamid)

@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import csv
 import json
+import math
+from io import StringIO
 from pathlib import Path
 
 from ..models import DemoData, Kill, PlayerInfo, PlayerTick, Round, Shot
@@ -29,6 +31,10 @@ from .base import (
     CAP_ANGLES, CAP_KILL_FLAGS, CAP_KILLS, CAP_POSITIONS, CAP_ROUNDS,
     CAP_SHOTS, CAP_TEAMS,
 )
+
+MAX_INGEST_BYTES = 64 * 1024 * 1024
+MAX_INGEST_RECORDS = 250_000
+MAX_INGEST_PLAYERS = 256
 
 ALIASES = {
     "tick": ("tick", "frame", "t", "time_tick"),
@@ -66,8 +72,9 @@ def _get(record: dict, field: str, default=None):
 
 def _num(value, default=0.0) -> float:
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        number = float(value)
+        return number if math.isfinite(number) else default
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -81,17 +88,19 @@ def _int(value, default=0) -> int:
     if isinstance(value, bool):
         return int(value)
     if isinstance(value, int):
-        return value
+        return value if -(2**63) <= value < 2**63 else default
     text = str(value).strip()
-    if not text:
+    if not text or len(text) > 64:
         return default
     try:
-        return int(text)
+        number = int(text)
+        return number if -(2**63) <= number < 2**63 else default
     except ValueError:
         pass
     try:
-        return int(float(text))   # aceita "12.0" vindo de CSV/planilha
-    except (TypeError, ValueError):
+        number = int(float(text))   # aceita "12.0" vindo de CSV/planilha
+        return number if -(2**63) <= number < 2**63 else default
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -114,14 +123,33 @@ def _team(value) -> int:
     return _int(value, 0)
 
 
+def _ensure_player(demo: DemoData, steamid: int, name: str = "",
+                   team: int = 0) -> None:
+    if steamid <= 0:
+        return
+    info = demo.players.get(steamid)
+    if info is None:
+        if len(demo.players) >= MAX_INGEST_PLAYERS:
+            raise IngestError("ingestao excede o limite de 256 jogadores")
+        demo.players[steamid] = PlayerInfo(steamid, name or str(steamid), team)
+        return
+    if name and info.name == str(steamid):
+        info.name = name
+    if team:
+        info.team = team
+
+
 # --------------------------------------------------------------- construcao
 
 
 def _add_tick(demo: DemoData, rec: dict) -> None:
     sid = _int(_get(rec, "steamid"))
-    if not sid:
+    if sid <= 0:
         return
     team = _team(_get(rec, "team"))
+    info = demo.players.get(sid)
+    if info is None and len(demo.players) >= MAX_INGEST_PLAYERS:
+        raise IngestError("ingestao excede o limite de 256 jogadores")
     pt = PlayerTick(
         tick=_int(_get(rec, "tick")),
         steamid=sid,
@@ -133,11 +161,7 @@ def _add_tick(demo: DemoData, rec: dict) -> None:
         round_num=_int(_get(rec, "round")),
     )
     demo.ticks_by_player.setdefault(sid, []).append(pt)
-    info = demo.players.get(sid)
-    if info is None:
-        demo.players[sid] = PlayerInfo(sid, str(_get(rec, "name", sid)), team)
-    elif team:
-        info.team = team
+    _ensure_player(demo, sid, str(_get(rec, "name", "") or ""), team)
 
     if _get(rec, "pitch") is not None or _get(rec, "yaw") is not None:
         demo.capabilities.add(CAP_ANGLES)
@@ -149,8 +173,10 @@ def _add_tick(demo: DemoData, rec: dict) -> None:
 
 def _add_kill(demo: DemoData, rec: dict) -> None:
     att, vic = _int(_get(rec, "attacker")), _int(_get(rec, "victim"))
-    if not att or not vic:
+    if att <= 0 or vic <= 0:
         return
+    _ensure_player(demo, att)
+    _ensure_player(demo, vic)
     flags = ("through_smoke", "penetrated", "noscope")
     demo.kills.append(Kill(
         tick=_int(_get(rec, "tick")),
@@ -169,8 +195,9 @@ def _add_kill(demo: DemoData, rec: dict) -> None:
 
 def _add_shot(demo: DemoData, rec: dict) -> None:
     sid = _int(_get(rec, "steamid")) or _int(_get(rec, "attacker"))
-    if not sid:
+    if sid <= 0:
         return
+    _ensure_player(demo, sid)
     demo.shots.append(Shot(
         tick=_int(_get(rec, "tick")), steamid=sid,
         weapon=str(_get(rec, "weapon", "")),
@@ -194,10 +221,16 @@ def _apply_meta(demo: DemoData, meta: dict) -> None:
         demo.tickrate = _num(meta["tickrate"], demo.tickrate)
     if meta.get("game"):
         demo.game = str(meta["game"])
-    for sid, name in (meta.get("players") or {}).items():
+    players = meta.get("players") or {}
+    if not isinstance(players, dict) or len(players) > MAX_INGEST_PLAYERS:
+        raise IngestError("'meta.players' precisa ser um objeto com ate 256 itens")
+    new_players = set(players).difference(str(sid) for sid in demo.players)
+    if len(demo.players) + len(new_players) > MAX_INGEST_PLAYERS:
+        raise IngestError("ingestao excede o limite de 256 jogadores")
+    for sid, name in players.items():
         s = _int(sid)
-        if s and s not in demo.players:
-            demo.players[s] = PlayerInfo(s, str(name), 0)
+        if s > 0:
+            _ensure_player(demo, s, str(name))
 
 
 _DISPATCH = {
@@ -215,13 +248,14 @@ def load_ingest(path, tickrate: float = 64.0, game: str = "") -> DemoData:
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"arquivo nao encontrado: {p}")
+    encoded = _read_bounded(p)
     suffix = p.suffix.lower()
     if suffix == ".csv":
-        return _load_csv(p, tickrate, game)
+        return _load_csv(p, tickrate, game, encoded)
     if suffix in (".jsonl", ".ndjson"):
-        return _load_jsonl(p, tickrate, game)
+        return _load_jsonl(p, tickrate, game, encoded)
     if suffix == ".json":
-        return _load_json(p, tickrate, game)
+        return _load_json(p, tickrate, game, encoded)
     raise IngestError(
         f"extensao {suffix or '(nenhuma)'} nao reconhecida. "
         "Use .json, .jsonl ou .csv - veja `csradar ingest --help`."
@@ -235,57 +269,106 @@ def _new_demo(p: Path, tickrate: float, game: str) -> DemoData:
     return demo
 
 
-def _load_json(p: Path, tickrate: float, game: str) -> DemoData:
-    raw = json.loads(p.read_text(encoding="utf-8"))
+def _read_bounded(p: Path) -> bytes:
+    with p.open("rb") as stream:
+        encoded = stream.read(MAX_INGEST_BYTES + 1)
+    if len(encoded) > MAX_INGEST_BYTES:
+        raise IngestError("arquivo de ingestao maior que 64 MiB")
+    return encoded
+
+
+def _records(value, field: str) -> list:
+    if not isinstance(value, list) or len(value) > MAX_INGEST_RECORDS:
+        raise IngestError(
+            f"'{field}' precisa ser uma lista com ate {MAX_INGEST_RECORDS} registros"
+        )
+    if any(not isinstance(record, dict) for record in value):
+        raise IngestError(f"todos os registros de '{field}' precisam ser objetos")
+    return value
+
+
+def _load_json(p: Path, tickrate: float, game: str, encoded: bytes) -> DemoData:
+    raw = json.loads(encoded.decode("utf-8"))
     if not isinstance(raw, dict):
         raise IngestError("o JSON precisa ser um objeto com as chaves "
                           "meta/ticks/kills/shots/rounds")
     demo = _new_demo(p, tickrate, game)
-    _apply_meta(demo, raw.get("meta") or {})
+    meta = raw.get("meta") or {}
+    if not isinstance(meta, dict):
+        raise IngestError("'meta' precisa ser um objeto")
+    _apply_meta(demo, meta)
+    record_lists = {}
     for key, fn in (("ticks", _add_tick), ("kills", _add_kill),
                     ("shots", _add_shot), ("rounds", _add_round)):
-        for rec in raw.get(key) or []:
+        records = _records(raw.get(key) or [], key)
+        record_lists[key] = records
+    if sum(map(len, record_lists.values())) > MAX_INGEST_RECORDS:
+        raise IngestError(f"JSON acima de {MAX_INGEST_RECORDS} registros no total")
+    for key, fn in (("ticks", _add_tick), ("kills", _add_kill),
+                    ("shots", _add_shot), ("rounds", _add_round)):
+        for rec in record_lists[key]:
             fn(demo, rec)
     return _finish(demo)
 
 
-def _load_jsonl(p: Path, tickrate: float, game: str) -> DemoData:
+def _load_jsonl(p: Path, tickrate: float, game: str, encoded: bytes) -> DemoData:
     demo = _new_demo(p, tickrate, game)
-    with open(p, "r", encoding="utf-8") as fh:
-        for lineno, line in enumerate(fh, 1):
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise IngestError(f"linha {lineno} nao e JSON valido: {exc}") from exc
-            kind = str(rec.get("type") or rec.get("kind") or "tick").lower()
-            if kind == "meta":
-                _apply_meta(demo, rec)
-                continue
-            fn = _DISPATCH.get(kind)
-            if fn is None:
-                raise IngestError(
-                    f"linha {lineno}: type '{kind}' desconhecido "
-                    f"(use tick, kill, shot, round ou meta)"
-                )
-            fn(demo, rec)
+    try:
+        lines = encoded.decode("utf-8").splitlines()
+    except UnicodeDecodeError as exc:
+        raise IngestError("JSONL precisa estar codificado em UTF-8") from exc
+    records = 0
+    for lineno, line in enumerate(lines, 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        records += 1
+        if records > MAX_INGEST_RECORDS:
+            raise IngestError(
+                f"JSONL acima de {MAX_INGEST_RECORDS} registros"
+            )
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise IngestError(f"linha {lineno} nao e JSON valido: {exc}") from exc
+        if not isinstance(rec, dict):
+            raise IngestError(f"linha {lineno} precisa conter um objeto JSON")
+        kind = str(rec.get("type") or rec.get("kind") or "tick").lower()
+        if kind == "meta":
+            _apply_meta(demo, rec)
+            continue
+        fn = _DISPATCH.get(kind)
+        if fn is None:
+            raise IngestError(
+                f"linha {lineno}: type '{kind}' desconhecido "
+                f"(use tick, kill, shot, round ou meta)"
+            )
+        fn(demo, rec)
     return _finish(demo)
 
 
-def _load_csv(p: Path, tickrate: float, game: str) -> DemoData:
+def _load_csv(p: Path, tickrate: float, game: str, encoded: bytes) -> DemoData:
     demo = _new_demo(p, tickrate, game)
-    with open(p, "r", encoding="utf-8", newline="") as fh:
+    try:
+        source = StringIO(encoded.decode("utf-8"), newline="")
+    except UnicodeDecodeError as exc:
+        raise IngestError("CSV precisa estar codificado em UTF-8") from exc
+    with source as fh:
         reader = csv.DictReader(fh)
         if not reader.fieldnames:
             raise IngestError("CSV sem cabecalho")
-        for rec in reader:
+        for count, rec in enumerate(reader, 1):
+            if count > MAX_INGEST_RECORDS:
+                raise IngestError(
+                    f"CSV acima de {MAX_INGEST_RECORDS} registros"
+                )
             _add_tick(demo, rec)
     return _finish(demo)
 
 
 def _finish(demo: DemoData) -> DemoData:
+    if len(demo.players) > MAX_INGEST_PLAYERS:
+        raise IngestError("ingestao excede o limite de 256 jogadores")
     for seq in demo.ticks_by_player.values():
         seq.sort(key=lambda t: t.tick)
     demo.kills.sort(key=lambda k: k.tick)
