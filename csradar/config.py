@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import secrets
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+
+from .private_files import ensure_private_directory, secure_existing_file, write_private
 
 TICKRATE = 64.0
 
@@ -220,6 +224,7 @@ class Config:
     scoring: ScoringConfig = field(default_factory=ScoringConfig)
     steam: SteamConfig = field(default_factory=SteamConfig)
     platforms: PlatformsConfig = field(default_factory=PlatformsConfig)
+    gsi_token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     tickrate: float = TICKRATE
 
     @classmethod
@@ -229,7 +234,15 @@ class Config:
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
         p = path or cls.path()
-        cfg = cls.from_dict(json.loads(p.read_text(encoding="utf-8"))) if p.exists() else cls()
+        if path is None and p.exists():
+            ensure_private_directory(p.parent)
+        secure_existing_file(p)
+        raw = json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+        cfg = cls.from_dict(raw) if raw is not None else cls()
+        if (raw is not None
+                and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", str(cfg.gsi_token or ""))):
+            cfg.gsi_token = secrets.token_urlsafe(32)
+            cfg.save(p)
         env_key = os.environ.get("STEAM_API_KEY")
         if env_key:
             cfg.steam.api_key = env_key
@@ -266,9 +279,9 @@ class Config:
 
     def save(self, path: Path | None = None) -> Path:
         p = path or self.path()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
-        return p
+        if path is None:
+            ensure_private_directory(p.parent)
+        return write_private(p, json.dumps(asdict(self), indent=2))
 
     def ticks_to_ms(self, ticks: float) -> float:
         return ticks / self.tickrate * 1000.0

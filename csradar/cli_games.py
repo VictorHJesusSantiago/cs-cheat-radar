@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import getpass
 import json
 import sys
 import time
@@ -11,6 +12,7 @@ from .catalog import find_artifacts, scan_all
 from .config import Config
 from .games import ADAPTERS, GAMES, INGEST_SPEC, Support, by_key
 from .games.registry import expand_path
+from .private_files import write_private
 from .report import render_match
 
 SUPPORT_ORDER = [Support.FULL, Support.POSITIONAL, Support.EVENTS,
@@ -116,9 +118,10 @@ def cmd_scan(args) -> int:
               f"disponivel). Use --supported-only para ocultar.")
 
     if args.json:
-        Path(args.json).write_text(
-            json.dumps([g.as_dict() for g in games], indent=2, ensure_ascii=False),
-            encoding="utf-8",
+        write_private(
+            args.json,
+            json.dumps([g.as_dict() for g in games], indent=2,
+                       ensure_ascii=False),
         )
         print(f"JSON salvo em {args.json}")
     return 0
@@ -161,7 +164,9 @@ def cmd_realtime(args) -> int:
     cfg = Config.load()
 
     if args.install_gsi:
-        target = install_gsi_config(args.install_gsi, port=args.gsi_port)
+        cfg.save()
+        target = install_gsi_config(args.install_gsi, port=args.gsi_port,
+                                    token=cfg.gsi_token)
         print(f"config do GSI escrita em {target}")
         print("reinicie o CS2 para o jogo passar a enviar o estado.")
         return 0
@@ -170,7 +175,7 @@ def cmd_realtime(args) -> int:
     if not args.no_risk:
         if not cfg.steam.api_key:
             print("aviso: sem chave da Steam, a triagem de conta fica desligada.")
-            print("       `csradar config --steam-key SUACHAVE` para ligar.\n")
+            print("       `csradar config --steam-key` para digitar a chave sem eco.\n")
         else:
             from .steam import SteamClient, risk_profile
 
@@ -185,7 +190,8 @@ def cmd_realtime(args) -> int:
 
     if args.udp:
         host, _, port = args.udp.rpartition(":")
-        src = UdpLogSource(host or "0.0.0.0", int(port))
+        src = UdpLogSource(host or "127.0.0.1", int(port),
+                            allowed_sources=args.udp_source or ())
         src.start()
         sources.append(src)
         started.append(f"UDP {src.host}:{src.port} (use logaddress_add no servidor)")
@@ -198,13 +204,17 @@ def cmd_realtime(args) -> int:
 
     gsi = None
     if args.gsi:
-        gsi = GSIServer(port=args.gsi_port, sink=engine.feed_gsi)
+        if not Config.path().exists():
+            cfg.save()
+        gsi = GSIServer(port=args.gsi_port, token=cfg.gsi_token,
+                        sink=engine.feed_gsi)
         gsi.start()
         started.append(f"GSI em http://127.0.0.1:{args.gsi_port}")
 
     rcon = None
     if args.rcon:
-        host, port, password = _parse_rcon(args.rcon)
+        host, port = _parse_rcon(args.rcon)
+        password = getpass.getpass("Senha RCON (entrada oculta): ")
         rcon = RconClient(host, port, password)
         rcon.connect()
         started.append(f"RCON {host}:{port}")
@@ -213,8 +223,8 @@ def cmd_realtime(args) -> int:
         print("nenhuma fonte escolhida. Opcoes:")
         print("  --gsi                 estado do CS2 (recurso oficial da Valve)")
         print("  --log ARQ             console.log do cliente ou log do servidor")
-        print("  --udp 0.0.0.0:27500   log de servidor dedicado seu")
-        print("  --rcon host:porta:senha")
+        print("  --udp 127.0.0.1:27500   log UDP local; bind externo exige --udp-source IP")
+        print("  --rcon host:porta   senha solicitada sem eco")
         print("\nPrimeira vez com GSI: `csradar realtime --install-gsi <pasta cfg>`")
         return 1
 
@@ -261,7 +271,10 @@ def cmd_realtime(args) -> int:
 
 
 def _parse_rcon(text: str) -> tuple:
-    parts = text.split(":")
-    if len(parts) < 3:
-        raise ValueError("use --rcon host:porta:senha")
-    return parts[0], int(parts[1]), ":".join(parts[2:])
+    host, separator, raw_port = text.rpartition(":")
+    if not separator or not host:
+        raise ValueError("use --rcon host:porta; a senha sera solicitada sem eco")
+    port = int(raw_port)
+    if port < 1 or port > 65535:
+        raise ValueError("a porta RCON precisa estar entre 1 e 65535")
+    return host, port

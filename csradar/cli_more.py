@@ -3,6 +3,7 @@ selftest, prune."""
 
 from __future__ import annotations
 
+import getpass
 import json
 import sys
 from pathlib import Path
@@ -205,7 +206,8 @@ def cmd_share(args) -> int:
     if args.export:
         with Store(args.db) as st:
             try:
-                info = sharing.export_dataset(st, args.export, salt=args.salt or "",
+                salt = getpass.getpass("Sal existente (entrada oculta): ") if args.salt else ""
+                info = sharing.export_dataset(st, args.export, salt=salt,
                                               note=args.note or "")
             except ValueError as exc:
                 print(f"erro: {exc}")
