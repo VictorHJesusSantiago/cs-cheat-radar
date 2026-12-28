@@ -27,6 +27,7 @@ _STATUS_RE = re.compile(
 )
 # CS2 tambem imprime linhas no formato: "  3   nick   [U:1:123]  ..."
 _LOOSE_RE = re.compile(r'"(?P<name>[^"]{1,64})"\s+(?P<sid>STEAM_[0-5]:[01]:\d+|\[U:1:\d+\])')
+MAX_LOG_LINE_CHARS = 8192
 
 DEFAULT_PATHS = [
     r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\console.log",
@@ -68,16 +69,26 @@ def tail(path: Path, from_start: bool = False, poll: float = 1.0):
         if not from_start:
             fh.seek(0, os.SEEK_END)
         pos = fh.tell()
+        discarding_line = False
         while True:
-            line = fh.readline()
+            line = fh.readline(MAX_LOG_LINE_CHARS + 1)
             if line:
                 pos = fh.tell()
+                complete = line.endswith(("\n", "\r"))
+                if discarding_line:
+                    if complete:
+                        discarding_line = False
+                    continue
+                if len(line) > MAX_LOG_LINE_CHARS:
+                    discarding_line = not complete
+                    continue
                 yield line
                 continue
             try:
                 if path.stat().st_size < pos:   # o jogo reiniciou e truncou
                     fh.seek(0)
                     pos = 0
+                    discarding_line = False
                     continue
             except OSError:
                 pass

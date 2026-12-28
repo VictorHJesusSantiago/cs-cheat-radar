@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import sys
 from pathlib import Path
@@ -18,6 +19,7 @@ from .cli_more import (
 )
 from .config import Config, default_home
 from .platforms import KEYLESS, PLATFORMS, cross_check, key_status
+from .private_files import write_private
 from .report import render_match, render_risk
 from .scoring import analyze_demo
 from .storage import Store
@@ -113,18 +115,21 @@ def _build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_stats)
 
     cf = sub.add_parser("config", help="mostra ou grava a configuracao")
-    cf.add_argument("--steam-key", help="grava a chave da Steam Web API")
+    cf.add_argument("--steam-key", action="store_true",
+                    help="solicita a chave Steam em prompt oculto")
     cf.add_argument("--review-threshold", type=float)
-    cf.add_argument("--faceit-key")
-    cf.add_argument("--battlemetrics-key")
-    cf.add_argument("--pubg-key")
-    cf.add_argument("--riot-key")
-    cf.add_argument("--bungie-key")
-    cf.add_argument("--wargaming-key", help="application_id da Wargaming")
-    cf.add_argument("--ballchasing-key")
-    cf.add_argument("--osu-key")
-    cf.add_argument("--openxbl-key")
-    cf.add_argument("--tracker-key", help="TRN-Api-Key da tracker.gg")
+    cf.add_argument("--faceit-key", action="store_true")
+    cf.add_argument("--battlemetrics-key", action="store_true")
+    cf.add_argument("--pubg-key", action="store_true")
+    cf.add_argument("--riot-key", action="store_true")
+    cf.add_argument("--bungie-key", action="store_true")
+    cf.add_argument("--wargaming-key", action="store_true",
+                    help="application_id da Wargaming")
+    cf.add_argument("--ballchasing-key", action="store_true")
+    cf.add_argument("--osu-key", action="store_true")
+    cf.add_argument("--openxbl-key", action="store_true")
+    cf.add_argument("--tracker-key", action="store_true",
+                    help="TRN-Api-Key da tracker.gg")
     cf.add_argument("--init", action="store_true", help="escreve o arquivo padrao")
     cf.set_defaults(func=cmd_config)
 
@@ -165,7 +170,10 @@ def _build_parser() -> argparse.ArgumentParser:
     rt.add_argument("--from-start", action="store_true")
     rt.add_argument("--udp", metavar="HOST:PORTA",
                     help="escuta log de servidor dedicado (logaddress_add)")
-    rt.add_argument("--rcon", metavar="HOST:PORTA:SENHA")
+    rt.add_argument("--udp-source", action="append", metavar="IP",
+                    help="IP autorizado do servidor UDP; obrigatorio fora de loopback")
+    rt.add_argument("--rcon", metavar="HOST:PORTA",
+                    help="conecta por RCON e solicita a senha sem eco")
     rt.add_argument("--rcon-interval", type=float, default=30.0)
     rt.add_argument("--deep", action="store_true",
                     help="triagem de conta mais completa (lenta)")
@@ -269,7 +277,8 @@ def _build_parser() -> argparse.ArgumentParser:
     sh.add_argument("--export", metavar="ARQ")
     sh.add_argument("--inspect", nargs="+", metavar="ARQ")
     sh.add_argument("--train-with", nargs="+", metavar="ARQ")
-    sh.add_argument("--salt", help="reusar um sal para cruzar seus exports")
+    sh.add_argument("--salt", action="store_true",
+                    help="solicita um sal existente em prompt oculto")
     sh.add_argument("--note", help="nota livre gravada no arquivo")
     sh.add_argument("--epochs", type=int, default=400)
     sh.add_argument("--learning-rate", type=float, default=0.35)
@@ -366,9 +375,10 @@ def cmd_analyze(args) -> int:
             print(f"relatorio HTML: {out}")
 
     if args.json:
-        Path(args.json).write_text(
-            json.dumps([r.as_dict() for r in results], indent=2, ensure_ascii=False),
-            encoding="utf-8",
+        write_private(
+            args.json,
+            json.dumps([r.as_dict() for r in results], indent=2,
+                       ensure_ascii=False),
         )
         print(f"\nJSON salvo em {args.json}")
     return 0
@@ -529,9 +539,7 @@ def cmd_top(args) -> int:
 def cmd_export(args) -> int:
     with _store(args) as st:
         rows = st.labeled_dataset()
-    Path(args.out).write_text(
-        json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    write_private(args.out, json.dumps(rows, indent=2, ensure_ascii=False))
     positives = sum(r["label"] for r in rows)
     print(f"{len(rows)} observacoes ({positives} rotuladas como banidas) -> {args.out}")
     return 0
@@ -548,8 +556,10 @@ def cmd_config(args) -> int:
     cfg = Config.load()
     changed = False
     if args.steam_key:
-        cfg.steam.api_key = args.steam_key
-        changed = True
+        value = getpass.getpass("Chave Steam (entrada oculta): ")
+        if value:
+            cfg.steam.api_key = value
+            changed = True
     if args.review_threshold is not None:
         cfg.scoring.review_threshold = args.review_threshold
         changed = True
@@ -564,8 +574,10 @@ def cmd_config(args) -> int:
                         ("openxbl_key", args.openxbl_key),
                         ("tracker_key", args.tracker_key)):
         if value:
-            setattr(cfg.platforms, attr, value)
-            changed = True
+            value = getpass.getpass(f"Chave {attr} (entrada oculta): ")
+            if value:
+                setattr(cfg.platforms, attr, value)
+                changed = True
     if changed or args.init:
         path = cfg.save()
         print(f"configuracao gravada em {path}")

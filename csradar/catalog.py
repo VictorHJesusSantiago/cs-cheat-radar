@@ -37,6 +37,28 @@ from pathlib import Path
 from .games.base import InstalledGame
 from .games.registry import identify
 
+MAX_CATALOG_FILE_BYTES = 16 * 1024 * 1024
+MAX_CATALOG_SQLITE_ROWS = 10_000
+MAX_VDF_TOKENS = 200_000
+MAX_BINARY_VDF_DEPTH = 64
+
+
+def _read_bytes_limited(path, limit: int = MAX_CATALOG_FILE_BYTES) -> bytes:
+    with Path(path).open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise OSError(f"arquivo excede o limite de {limit // (1024 * 1024)} MiB")
+    return data
+
+
+def _read_text_limited(path) -> str:
+    return _read_bytes_limited(path).decode("utf-8", errors="replace")
+
+
+def _read_json_limited(path):
+    return json.loads(_read_text_limited(path))
+
+
 # --------------------------------------------------------------- parser VDF
 
 _VDF_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])')
@@ -49,6 +71,8 @@ def parse_vdf(text: str) -> dict:
     comentarios com //. Nao cobre condicionais ([$WIN32]) nem includes, que
     nao aparecem em appmanifest/libraryfolders.
     """
+    if len(text) > MAX_CATALOG_FILE_BYTES:
+        raise ValueError("VDF acima do limite de 16 MiB")
     lines = []
     for line in text.splitlines():
         stripped = line.split("//")[0] if not line.strip().startswith('"') else line
@@ -58,6 +82,8 @@ def parse_vdf(text: str) -> dict:
     tokens = []
     for m in _VDF_TOKEN.finditer(cleaned):
         tokens.append(m.group(1) if m.group(1) is not None else m.group(2))
+        if len(tokens) > MAX_VDF_TOKENS:
+            raise ValueError("VDF excede 200.000 tokens")
 
     root: dict = {}
     stack = [root]
@@ -109,7 +135,7 @@ def _sqlite_rows(path, query: str) -> list:
     except sqlite3.Error:
         return []
     try:
-        return conn.execute(query).fetchall()
+        return conn.execute(query).fetchmany(MAX_CATALOG_SQLITE_ROWS + 1)[:MAX_CATALOG_SQLITE_ROWS]
     except sqlite3.Error:
         return []
     finally:
@@ -165,7 +191,10 @@ def steam_libraries(steam_dir) -> list:
     vdf = steam_dir / "steamapps" / "libraryfolders.vdf"
     if not vdf.exists():
         return [p for p in libs if p.exists()]
-    data = parse_vdf(vdf.read_text(encoding="utf-8", errors="replace"))
+    try:
+        data = parse_vdf(_read_text_limited(vdf))
+    except (OSError, ValueError):
+        return [p for p in libs if p.exists()]
     folders = data.get("libraryfolders") or data.get("LibraryFolders") or {}
     for value in folders.values():
         path = value.get("path") if isinstance(value, dict) else value
@@ -185,9 +214,8 @@ def scan_steam(steam_dir=None) -> list:
     for lib in steam_libraries(steam_dir):
         for manifest in sorted(lib.glob("appmanifest_*.acf")):
             try:
-                data = parse_vdf(manifest.read_text(encoding="utf-8",
-                                                    errors="replace"))
-            except OSError:
+                data = parse_vdf(_read_text_limited(manifest))
+            except (OSError, ValueError):
                 continue
             app = data.get("AppState") or {}
             appid = app.get("appid", "")
@@ -213,7 +241,7 @@ def scan_epic(manifest_dir=None) -> list:
     found = []
     for item in sorted(path.glob("*.item")):
         try:
-            data = json.loads(item.read_text(encoding="utf-8", errors="replace"))
+            data = _read_json_limited(item)
         except (OSError, json.JSONDecodeError):
             continue
         name = data.get("DisplayName") or data.get("AppName")
@@ -230,7 +258,7 @@ def scan_legendary(path=None) -> list:
     if not p.exists():
         return []
     try:
-        data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+        data = _read_json_limited(p)
     except (OSError, json.JSONDecodeError):
         return []
     out = []
@@ -308,7 +336,7 @@ def _gaming_root_targets(drives=None) -> list:
         if not marker.exists():
             continue
         try:
-            raw = marker.read_bytes()
+            raw = _read_bytes_limited(marker, 4096)
         except OSError:
             continue
         if len(raw) < 10:
@@ -351,7 +379,7 @@ def _xbox_display_name(folder: Path) -> str:
         if not candidate.exists():
             continue
         try:
-            text = candidate.read_text(encoding="utf-8", errors="replace")
+            text = _read_text_limited(candidate)
         except OSError:
             continue
         m = re.search(r"<DisplayName>([^<]+)</DisplayName>", text)
@@ -371,7 +399,7 @@ def scan_battlenet(config_path=None) -> list:
     if not p.exists():
         return []
     try:
-        data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+        data = _read_json_limited(p)
     except (OSError, json.JSONDecodeError):
         return []
     games = (data.get("Games") or {})
@@ -414,7 +442,7 @@ def scan_riot(installs_path=None) -> list:
     seen = set()
     if p.exists():
         try:
-            data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+            data = _read_json_limited(p)
         except (OSError, json.JSONDecodeError):
             data = {}
         for key, value in (data.get("associated_client") or {}).items():
@@ -746,7 +774,7 @@ def scan_heroic(config_dir=None) -> list:
         if not p.exists():
             continue
         try:
-            data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+            data = _read_json_limited(p)
         except (OSError, json.JSONDecodeError):
             continue
         items = data.get("installed") if isinstance(data, dict) else data
@@ -781,8 +809,7 @@ def scan_oculus(manifest_dir=None, software_dir=None) -> list:
             if item.name.endswith("_assets.json"):
                 continue
             try:
-                data = json.loads(item.read_text(encoding="utf-8",
-                                                 errors="replace"))
+                data = _read_json_limited(item)
             except (OSError, json.JSONDecodeError):
                 continue
             name = (data.get("displayName") or data.get("canonicalName")
@@ -825,7 +852,7 @@ def scan_wargaming(prefs_path=None) -> list:
     if not p.exists():
         return []
     try:
-        text = p.read_text(encoding="utf-8", errors="replace")
+        text = _read_text_limited(p)
     except OSError:
         return []
     out = []
@@ -889,8 +916,10 @@ def parse_binary_vdf(data: bytes) -> dict:
         pos = stop + 1
         return text
 
-    def read_map() -> dict:
+    def read_map(depth: int = 0) -> dict:
         nonlocal pos
+        if depth > MAX_BINARY_VDF_DEPTH:
+            raise ValueError("VDF binario excede 64 niveis")
         node: dict = {}
         while pos < end:
             kind = data[pos]
@@ -899,7 +928,7 @@ def parse_binary_vdf(data: bytes) -> dict:
                 return node
             key = read_cstr()
             if kind == 0:
-                node[key] = read_map()
+                node[key] = read_map(depth + 1)
             elif kind == 1:
                 node[key] = read_cstr()
             elif kind == 2:
@@ -910,6 +939,8 @@ def parse_binary_vdf(data: bytes) -> dict:
         return node
 
     try:
+        if len(data) > MAX_CATALOG_FILE_BYTES:
+            return {}
         return read_map()
     except (ValueError, IndexError):
         return {}
@@ -931,7 +962,7 @@ def scan_steam_shortcuts(steam_dir=None) -> list:
     seen = set()
     for shortcut in sorted(userdata.glob("*/config/shortcuts.vdf")):
         try:
-            blob = shortcut.read_bytes()
+            blob = _read_bytes_limited(shortcut)
         except OSError:
             continue
         for entry in (parse_binary_vdf(blob).get("shortcuts") or {}).values():

@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .report import SIGNAL_LABELS, TEAM_LABELS
+from .private_files import write_private
 
 CSS = """
 :root{color-scheme:light dark;
@@ -171,10 +172,7 @@ def render(report, cfg, me: int | None = None, title: str = "") -> str:
 
 
 def write(report, cfg, path, me: int | None = None, title: str = "") -> Path:
-    out = Path(path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(render(report, cfg, me=me, title=title), encoding="utf-8")
-    return out
+    return write_private(path, render(report, cfg, me=me, title=title))
 
 
 def write_index(reports: list, cfg, path) -> Path:
@@ -198,6 +196,4 @@ def write_index(reports: list, cfg, path) -> Path:
         "<table><thead><tr><th>fonte</th><th>maiores scores</th></tr></thead>"
         f"<tbody>{''.join(rows)}</tbody></table></div></body></html>"
     )
-    out = Path(path)
-    out.write_text(body, encoding="utf-8")
-    return out
+    return write_private(path, body)
