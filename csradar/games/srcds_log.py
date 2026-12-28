@@ -36,6 +36,10 @@ KILL_RE = re.compile(
 )
 ROUND_RE = re.compile(TIMESTAMP + r':\s*World triggered "Round_Start"')
 TEAM_MAP = {"CT": 3, "TERRORIST": 2, "T": 2, "RED": 2, "BLUE": 3}
+MAX_LOG_BYTES = 64 * 1024 * 1024
+MAX_LOG_EVENTS = 250_000
+MAX_LOG_PLAYERS = 256
+MAX_LOG_LINE_CHARS = 8192
 
 
 def _parse_time(date: str, time: str) -> float:
@@ -56,7 +60,11 @@ def load_log(path, tickrate: float = 64.0) -> DemoData:
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"log nao encontrado: {p}")
-    text = p.read_text(encoding="utf-8", errors="replace")
+    with p.open("rb") as stream:
+        raw = stream.read(MAX_LOG_BYTES + 1)
+    if len(raw) > MAX_LOG_BYTES:
+        raise ValueError("log de servidor excede 64 MiB")
+    text = raw.decode("utf-8", errors="replace")
     return parse_log_text(text, source=p.name, tickrate=tickrate)
 
 
@@ -67,14 +75,28 @@ def parse_log_text(text: str, source: str = "srcds.log",
 
     events = []       # (epoch, kind, payload)
     for line in text.splitlines():
+        if len(line) > MAX_LOG_LINE_CHARS:
+            continue
         line = line.strip()
         m = KILL_RE.search(line)
         if m:
-            events.append((_parse_time(m.group("date"), m.group("time")), "kill", m))
+            if len(events) >= MAX_LOG_EVENTS:
+                raise ValueError("log de servidor excede 250.000 eventos")
+            try:
+                epoch = _parse_time(m.group("date"), m.group("time"))
+            except ValueError:
+                continue
+            events.append((epoch, "kill", m))
             continue
         m = ROUND_RE.search(line)
         if m:
-            events.append((_parse_time(m.group("date"), m.group("time")), "round", m))
+            if len(events) >= MAX_LOG_EVENTS:
+                raise ValueError("log de servidor excede 250.000 eventos")
+            try:
+                epoch = _parse_time(m.group("date"), m.group("time"))
+            except ValueError:
+                continue
+            events.append((epoch, "round", m))
 
     if not events:
         return demo
@@ -91,6 +113,13 @@ def parse_log_text(text: str, source: str = "srcds.log",
             round_starts.append(tick)
             continue
 
+        att_sid = to_steam64(m.group("aid") or "")
+        vic_sid = to_steam64(m.group("vid") or "")
+        if not att_sid or not vic_sid:
+            continue
+        if (len(demo.players) >= MAX_LOG_PLAYERS
+                and (att_sid not in demo.players or vic_sid not in demo.players)):
+            continue
         att = _ensure_player(demo, m.group("aname"), m.group("aid"), m.group("ateam"))
         vic = _ensure_player(demo, m.group("vname"), m.group("vid"), m.group("vteam"))
         if not att or not vic:

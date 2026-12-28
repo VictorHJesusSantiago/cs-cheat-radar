@@ -21,10 +21,15 @@ from datetime import datetime
 from pathlib import Path
 
 from ..models import DemoData, Kill, PlayerInfo, PlayerTick, Round, Shot
+from ..private_files import write_private
 from .base import (
     CAP_ANGLES, CAP_KILLS, CAP_POSITIONS, CAP_ROUNDS, CAP_SHOTS, CAP_TEAMS,
 )
 from .ingest import IngestError, _bool, _int, _num, _team
+
+MAX_CONVERTER_BYTES = 64 * 1024 * 1024
+MAX_CONVERTER_RECORDS = 250_000
+MAX_CONVERTER_PLAYERS = 256
 
 
 class ConversionError(ValueError):
@@ -36,7 +41,13 @@ def _load_json(path):
     if not p.exists():
         raise FileNotFoundError(f"arquivo nao encontrado: {p}")
     try:
-        return json.loads(p.read_text(encoding="utf-8", errors="replace"))
+        with p.open("rb") as stream:
+            encoded = stream.read(MAX_CONVERTER_BYTES + 1)
+        if len(encoded) > MAX_CONVERTER_BYTES:
+            raise ConversionError("arquivo de origem maior que 64 MiB")
+        return json.loads(encoded.decode("utf-8", errors="replace"))
+    except ConversionError:
+        raise
     except json.JSONDecodeError as exc:
         raise ConversionError(f"{p.name} nao e JSON valido: {exc}") from exc
 
@@ -78,6 +89,8 @@ def from_pubg_telemetry(path, tickrate: float = 10.0) -> DemoData:
             "a telemetria da PUBG e uma lista de eventos; recebi "
             f"{type(raw).__name__}"
         )
+    if len(raw) > MAX_CONVERTER_RECORDS:
+        raise ConversionError("telemetria da PUBG acima de 250.000 eventos")
 
     demo = DemoData(source=Path(path).name, map_name="desconhecido",
                     game="pubg", tickrate=tickrate)
@@ -105,6 +118,8 @@ def from_pubg_telemetry(path, tickrate: float = 10.0) -> DemoData:
         team_id = _int(char.get("teamId"), 0)
         info = demo.players.get(sid)
         if info is None:
+            if len(demo.players) >= MAX_CONVERTER_PLAYERS:
+                raise ConversionError("telemetria excede o limite de 256 jogadores")
             demo.players[sid] = PlayerInfo(sid, str(char.get("name", account)),
                                            team_id)
             demo.ticks_by_player.setdefault(sid, [])
@@ -209,6 +224,15 @@ def from_r6_dissect(path, tickrate: float = 1.0) -> DemoData:
     """
     raw = _load_json(path)
     rounds_raw = raw if isinstance(raw, list) else [raw]
+    if len(rounds_raw) > MAX_CONVERTER_RECORDS:
+        raise ConversionError("origem R6 acima de 250.000 rounds")
+    nested_records = 0
+    for rnd in rounds_raw:
+        if isinstance(rnd, dict):
+            nested_records += len(rnd.get("players") or [])
+            nested_records += len(rnd.get("matchFeedback") or [])
+            if nested_records > MAX_CONVERTER_RECORDS:
+                raise ConversionError("origem R6 acima de 250.000 registros")
 
     demo = DemoData(source=Path(path).name, game="r6siege", tickrate=tickrate)
     demo.capabilities = {CAP_KILLS, CAP_ROUNDS}
@@ -232,6 +256,8 @@ def from_r6_dissect(path, tickrate: float = 1.0) -> DemoData:
             sid = _r6_player_id(player)
             if sid is None:
                 continue
+            if sid not in demo.players and len(demo.players) >= MAX_CONVERTER_PLAYERS:
+                raise ConversionError("origem R6 excede o limite de 256 jogadores")
             team = _int(player.get("teamIndex"), 0) + 2
             seen_teams.add(team)
             info = demo.players.get(sid)
@@ -352,6 +378,7 @@ def from_mapping(data_path, spec_path, tickrate: float = 64.0) -> DemoData:
 
     handlers = (("ticks", _add_tick), ("kills", _add_kill),
                 ("shots", _add_shot), ("rounds", _add_round))
+    total_records = 0
     for key, adder in handlers:
         rule = spec.get(key)
         if not rule:
@@ -360,7 +387,12 @@ def from_mapping(data_path, spec_path, tickrate: float = 64.0) -> DemoData:
         fields = rule.get("fields") or {}
         if not fields:
             raise ConversionError(f"a regra '{key}' nao declara 'fields'")
-        for node, parent in _walk(raw, path):
+        for count, (node, parent) in enumerate(_walk(raw, path), 1):
+            total_records += 1
+            if total_records > MAX_CONVERTER_RECORDS:
+                raise ConversionError(
+                    f"mapeamento '{key}' acima de 250.000 registros"
+                )
             record = {}
             for target, source in fields.items():
                 value = _resolve(node, parent, source)
@@ -433,6 +465,8 @@ def _dig(node, path: str):
 
 
 def _finish(demo: DemoData) -> None:
+    if len(demo.players) > MAX_CONVERTER_PLAYERS:
+        raise ConversionError("conversao excede o limite de 256 jogadores")
     for seq in demo.ticks_by_player.values():
         seq.sort(key=lambda t: t.tick)
     demo.kills.sort(key=lambda k: k.tick)
@@ -475,8 +509,7 @@ def write_ingest(demo: DemoData, out_path) -> Path:
             "victim": k.victim, "weapon": k.weapon,
             "headshot": k.headshot, "round": k.round_num,
         }))
-    out.write_text("\n".join(lines), encoding="utf-8")
-    return out
+    return write_private(out, "\n".join(lines))
 
 
 CONVERTERS = {

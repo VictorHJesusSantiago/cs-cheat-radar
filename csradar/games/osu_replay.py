@@ -38,6 +38,7 @@ tamanho em bytes UTF-8.
 from __future__ import annotations
 
 import lzma
+import math
 import struct
 from pathlib import Path
 
@@ -59,6 +60,10 @@ KEY_SMOKE = 16
 # K1/K2 tambem acendem M1/M2; para contar pressionamentos usamos so os bits
 # que representam uma tecla fisica distinta
 PHYSICAL_KEYS = (KEY_M1, KEY_M2, KEY_K1, KEY_K2)
+MAX_REPLAY_FILE_BYTES = 64 * 1024 * 1024
+MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024
+MAX_FRAMES = 1_000_000
+MAX_DURATION_MS = 24 * 60 * 60 * 1000
 
 
 class OsuReplayError(ValueError):
@@ -142,7 +147,12 @@ def parse_frames(text: str) -> list:
     """
     frames = []
     clock = 0
-    for chunk in text.split(","):
+    start = 0
+    for index, char in enumerate(text):
+        if char != ",":
+            continue
+        chunk = text[start:index]
+        start = index + 1
         if not chunk:
             continue
         parts = chunk.split("|")
@@ -153,14 +163,36 @@ def parse_frames(text: str) -> list:
             x = float(parts[1])
             y = float(parts[2])
             keys = int(float(parts[3]))
-        except ValueError:
+        except (ValueError, OverflowError):
             continue
         if delta == -12345:      # semente do RNG, nao e um quadro
             continue
         if delta < 0:            # marcadores do inicio
             continue
+        if delta > MAX_DURATION_MS:
+            raise OsuReplayError("intervalo de quadro excede 24 horas")
+        if not math.isfinite(x) or not math.isfinite(y):
+            continue
+        if clock + delta > MAX_DURATION_MS:
+            raise OsuReplayError("duracao do replay excede 24 horas")
+        if len(frames) >= MAX_FRAMES:
+            raise OsuReplayError("replay excede 1.000.000 de quadros")
         clock += delta
         frames.append((clock, x, y, keys))
+    if start < len(text):
+        parts = text[start:].split("|")
+        if len(parts) == 4:
+            try:
+                delta, x, y, keys = int(float(parts[0])), float(parts[1]), float(parts[2]), int(float(parts[3]))
+            except (ValueError, OverflowError):
+                return frames
+            if delta > MAX_DURATION_MS or clock + delta > MAX_DURATION_MS:
+                raise OsuReplayError("duracao do replay excede 24 horas")
+            if delta >= 0 and math.isfinite(x) and math.isfinite(y):
+                if len(frames) >= MAX_FRAMES:
+                    raise OsuReplayError("replay excede 1.000.000 de quadros")
+                clock += delta
+                frames.append((clock, x, y, keys))
     return frames
 
 
@@ -173,8 +205,16 @@ def read_osr(path, sample_rate: float = 60.0) -> DemoData:
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"replay nao encontrado: {p}")
+    if not math.isfinite(sample_rate) or sample_rate <= 0 or sample_rate > 1000:
+        raise OsuReplayError("frequencia de amostragem invalida")
+    if p.stat().st_size > MAX_REPLAY_FILE_BYTES:
+        raise OsuReplayError("arquivo .osr excede o limite de 64 MiB")
 
-    r = _Reader(p.read_bytes())
+    with p.open("rb") as replay_file:
+        raw_file = replay_file.read(MAX_REPLAY_FILE_BYTES + 1)
+    if len(raw_file) > MAX_REPLAY_FILE_BYTES:
+        raise OsuReplayError("arquivo .osr excede o limite de 64 MiB")
+    r = _Reader(raw_file)
     mode = r.byte()
     version = r.integer()
     beatmap_md5 = r.string()
@@ -196,7 +236,24 @@ def read_osr(path, sample_rate: float = 60.0) -> DemoData:
     frames = []
     if compressed:
         try:
-            raw = lzma.decompress(compressed, format=lzma.FORMAT_ALONE)
+            decoder = lzma.LZMADecompressor(
+                format=lzma.FORMAT_ALONE, memlimit=128 * 1024 * 1024)
+            chunks = []
+            total = 0
+            pending = compressed
+            while True:
+                chunk = decoder.decompress(
+                    pending, max_length=MAX_DECOMPRESSED_BYTES + 1 - total)
+                pending = b""
+                total += len(chunk)
+                if total > MAX_DECOMPRESSED_BYTES:
+                    raise OsuReplayError("dados descomprimidos excedem 64 MiB")
+                chunks.append(chunk)
+                if decoder.eof:
+                    break
+                if decoder.needs_input:
+                    raise OsuReplayError("bloco LZMA incompleto")
+            raw = b"".join(chunks)
         except lzma.LZMAError as exc:
             raise OsuReplayError(
                 f"nao consegui descomprimir os quadros: {exc}") from exc

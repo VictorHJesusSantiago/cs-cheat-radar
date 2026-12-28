@@ -23,7 +23,13 @@ from ..games.srcds_log import KILL_RE, ROUND_RE, _ensure_player, _parse_time
 from ..live import parse_status_lines
 from ..models import DemoData, Kill, Round
 from ..scoring import analyze_demo
+from ..steam import to_steam64
 from .sources import gsi_roster
+
+MAX_LIVE_PLAYERS = 256
+MAX_LIVE_KILLS = 50_000
+MAX_LIVE_ROUNDS = 10_000
+MAX_LIVE_LINE_CHARS = 8192
 
 
 @dataclass
@@ -60,13 +66,28 @@ class LiveEngine:
 
     def feed_log_line(self, line: str) -> None:
         """Uma linha de log de servidor Source (UDP ou arquivo)."""
+        if len(line) > MAX_LIVE_LINE_CHARS:
+            return
         m = ROUND_RE.search(line)
         if m:
-            self._add_round(self._tick(m))
+            if len(self._round_starts) < MAX_LIVE_ROUNDS:
+                self._add_round(self._tick(m))
             return
         m = KILL_RE.search(line)
         if not m:
             self._maybe_status(line)
+            return
+
+        if len(self.demo.kills) >= MAX_LIVE_KILLS:
+            return
+
+        att_sid = to_steam64(m.group("aid"))
+        vic_sid = to_steam64(m.group("vid"))
+        if not att_sid or not vic_sid:
+            return
+        if (len(self.demo.players) >= MAX_LIVE_PLAYERS
+                and (att_sid not in self.demo.players
+                     or vic_sid not in self.demo.players)):
             return
 
         tick = self._tick(m)
@@ -129,6 +150,8 @@ class LiveEngine:
         if steamid in self.roster:
             if name and not self.roster[steamid]:
                 self.roster[steamid] = name
+            return
+        if len(self.roster) >= MAX_LIVE_PLAYERS:
             return
         self.roster[steamid] = name or ""
         self._emit(Alert("entrou", steamid, name, "novo jogador na partida"))
