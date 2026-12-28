@@ -228,7 +228,7 @@ The central piece is the **normalized demo model** in `models.py`: every game an
 
 </details>
 
-## 📐 Design Patterns Applied
+## 🎨 Design Patterns Applied
 
 <details>
 <summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
@@ -347,331 +347,7 @@ See also `MANUTENCAO.md`: what was deliberately not built, where it is safe to t
 
 </details>
 
-## 🎮 Game Coverage & Launcher Scanning
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-**541 games catalogued.** `csradar games` classifies each into four levels, and the level determines which signals run:
-
-| level | what exists | signals available |
-|---|---|---|
-| **complete** | replay with per-tick view angles | all |
-| **positional** | per-tick positions, no aim | partial |
-| **events** | only kills and rounds | kill rhythm (weak) |
-| **account** | no readable replay | account risk and retroactive ban only |
-
-Current distribution: **51 complete, 11 positional, 167 events, 312 account.**
-
-CS2 and osu! are the only ones with a **native** adapter. Everything else at complete level arrives via external converter + `csradar ingest`, and there are many: the whole GoldSrc family (CS 1.6, CS:S, Condition Zero, TFC, DoD, HLDM, Ricochet, Deathmatch Classic), the id tech family (Quake 1/2/3/4, QuakeWorld, DOOM, OpenArena, Xonotic, Warsow, Urban Terror, RTCW, Wolf:ET, SoF2, Jedi Academy, Call of Duty 2 and 4), the Cube games (Sauerbraten, Red Eclipse, AssaultCube), Unreal Tournament 99/2004, Teeworlds/DDNet, TF2 and Rocket League. These formats record the input command per frame — and the command includes the view angle, which is exactly what the aim detectors need.
-
-Positional: Dota, Deadlock, osu!/osu!lazer, Trackmania, World of Tanks/Warships, UT3, CS2D, Beat Saber and Fortnite's local `.replay`. Events: dedicated Source and GoldSrc servers (with a generic entry for any game of each engine), Siege, the Relic and Blizzard RTS, Rust, Squad, Arma, DayZ, ARK, WoW, PlanetSide, EVE, Killing Floor, Sandstorm, Battlefield 3/4/Hardline via community server RCON, FiveM/SA-MP/MTA and the survival crowd with RCON.
-
-VALORANT, Apex, CoD, Overwatch, Tarkov, Roblox and company stay at **account** — not out of laziness, but because the industry closed replays precisely to hinder cheating, and the side effect is closing independent analysis too. Two tests lock this: no game with kernel-level anticheat can promise more than `account`, and no game can declare complete/positional without naming the adapter or converter that delivers the data.
-
-If a game exports replay or log in any format, convert it and feed the ingestion format (`csradar games --spec`): JSON, JSONL or CSV. What you provide determines what runs — without per-tick `pitch`/`yaw` the aim signals simply do not execute, and the report says on the first line what was left out. A low score on a poor source does not mean the player is clean, and the program repeats that on output so you are not misled.
-
----
-
-</details>
-
-## 📋 Launcher Scanners (23)
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-`csradar scan` enumerates installed titles, each with its own format:
-
-| platform | how |
-|---|---|
-| Steam | `libraryfolders.vdf` + `appmanifest_*.acf` (own KeyValues parser) |
-| Epic | `.item` JSON manifests |
-| Legendary/Heroic | `installed.json` (alternative Epic client, Linux) |
-| GOG Galaxy | registry + `galaxy-2.0.db` (SQLite, read-only) |
-| Xbox / Game Pass | `.GamingRoot` on each drive root + `AppxManifest.xml` |
-| Battle.net | `Battle.net.config` (JSON) |
-| Riot | `RiotClientInstalls.json` |
-| EA / Origin | `LocalContent` + `EA Desktop/InstallData` |
-| Ubisoft | Ubisoft Launcher registry |
-| Rockstar | Rockstar Games registry |
-| Amazon Games | `GameInstallInfo.sqlite` |
-| itch.io | `butler.db` (SQLite) |
-| Lutris | `pga.db` (SQLite, Linux) |
-| Heroic | `installed.json` from Epic, GOG and Amazon |
-| Meta / Oculus | JSON manifests + `Oculus/Software` (VR catalogue) |
-| Wargaming | Game Center `preferences.xml` |
-| Minecraft | existence of `.minecraft` — the launcher keeps no inventory |
-| Roblox | `Roblox/Versions` |
-| non-Steam shortcuts | `shortcuts.vdf` (**binary** VDF, own parser) |
-| Flatpak | `/var/lib/flatpak/app` and the user one (Linux) |
-| Snap | `/snap` (Linux) |
-| known folders | Riot, Battlestate, HoYoPlay, Nexon, NCSOFT, Garena, NetEase, Oculus, Epic, EA |
-| Uninstall registry | safety net for everything that has an uninstaller |
-
-> [!NOTE]
-> Steam is also searched on Linux and macOS paths. A scanner that breaks (corrupted launcher, locked database, denied permission) does not bring the sweep down — the error is recorded and the rest continues.
-
----
-
-</details>
-
-## 📉 Games Outside the List
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-> Merged into the coverage section — see [Game Coverage](#-game-coverage--launcher-scanning) and [Converters](#-converters--bringing-other-games). The ingestion format (`csradar games --spec`, `csradar ingest`) accepts JSON, JSONL or CSV; every converter declares only the capabilities the data truly sustains.
-
----
-
-</details>
-
-## 🕒 Real-Time Sources — Four Official Feeds
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-This program maintains the roster live, kicks off account screening for each player as soon as they appear, and runs the kill-rhythm signal when there is a server log. **Aim analysis does not run live** — other players' view angles are not in any official source. When the match ends, analyze the demo.
-
-| source | what it delivers | requires |
-|---|---|---|
-| `--udp host:port` | full live events | dedicated server **yours** (`logaddress_add`) |
-| `--log file` | the same, reading the log from disk | access to the log |
-| `--gsi` | scoreboard, round, roster while observing | no `-condebug`; a GSI config (`--install-gsi`) |
-| `--rcon host:port:password` | periodic `status` | your server |
-
-> [!IMPORTANT]
-> An honest GSI limitation: the `allplayers` block only comes when you are watching/observing. In a regular match it delivers only your own player. There is no official workaround, and the unofficial one is exactly what this project refuses to do.
-
----
-
-</details>
-
-## 🧭 The Signals — Aim & Behavior Detectors
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-| signal | what it measures | why it is specific |
-|---|---|---|
-| `snap` | aim goes from >12° to <2.5° in a few ticks | also requires **absence of overshoot** and **stability after locking**. A fast human flick crosses that distance in one tick at 64 Hz, so the transition alone distinguishes nothing |
-| `jitter` | standard deviation of angular error after locking | a human oscillates; software correction stays flat |
-| `reaction` | time between the target appearing and the first shot | only measured when the player was **holding an angle**. If he turned to the target himself, the "FOV entry" is his own work and the time means nothing |
-| `tracking` | aim follows a distant enemy without firing | requires that the **angle to the target changed** during the episode. Without it we would be counting crosshair placement, which is what a good player does on purpose |
-| `prefire` | aim already glued to the target 0.5 s and 1 s before the kill | doesn't depend on "FOV entry", which never happens for someone who sees the enemy the whole time |
-| `recoil` | low average error **and** low dispersion across a burst | compensating well is trainable skill, so "compensated well" is not a signal. What denounces is the *shape*: a human corrects in cycles (errs, over-draws, corrects); software subtracts a vector and the error stays flat |
-| `movement` | aim jumps and **returns** to the source angle in 1–2 ticks | the "silent aim". The jump size barely matters — what denounces is the precision of the return. Nobody turns 40° and returns to the same angle with half-a-degree error |
-| `context` | kills through smoke, wall, without aim | each isolated rate has an innocent explanation; the signal only grows when two categories rise together. Needs per-kill flags, which today only CS2 delivers |
-| `tremor` | absence of the hand's micro-tremor in the cursor path (2D) | a human hand never draws a clean curve; aim-assist interpolation does. Measures jerk normalized by speed, only where there is movement |
-| `cursor_jump` | cursor jump followed by a stop (2D) | a hand does not teleport; repositioning software does |
-| `key_timing` | dispersion of click durations near zero (2D) | relax presses with machine regularity even when the average looks plausible |
-| `burst` | multikill too compressed and intervals too regular | **weak.** The only signal that survives without view angles. A legitimate AWP ace produces the same pattern, and server log has 1-second resolution. When it is the only signal available, the score is capped at 60 |
-
-**HS% and K/D do not enter the score.** They point at good players, not cheaters. The final score is a weighted average of the signals, with reduced weight for signals with insufficient samples, and a small bonus when two independent signals are strong at the same time.
-
----
-
-</details>
-
-## 🎵 osu! — Second Native Adapter
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-The `.osr` is a public format that uses LZMA "alone", which ships in the stdlib — so this adapter has **no dependency at all**. It reads cursor position at ~60 Hz and per-frame key state: the rawest input data any game distributes publicly.
-
-```bash
-csradar analyze replay.osr
-```
-
-With no enemy and no view angle, its own family of 2D detectors runs (`tremor`, `cursor_jump`, `key_timing`) and the 3D ones stay out — the same capability mechanism as always. Nothing here looks at note hit accuracy: without the beatmap there is no way to know what was correct, and guessing would produce accusation based on nothing.
-
----
-
-</details>
-
-## 🔁 Converters — Bringing Other Games
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-Writing one binary parser per game does not scale, and for most there is no readable replay. What scales is converting the output of tools that already exist:
-
-```bash
-csradar convert --from pubg telemetria.json --analyze
-csradar convert --from r6 partida.json --analyze
-csradar convert --from map dados.json --spec meu_mapa.json --analyze
-csradar convert --example-spec      # skeleton of the mapping
-```
-
-The `map` mode is the important one: a ten-line rules file binds **any** JSON to the internal format, with no new code. The path syntax has `a.b.c`, `a[]` for iterating lists and `$parent.campo` to reach the enclosing object — because the frame number is almost always one level above the player.
-
-Each converter declares only the capabilities the data actually sustains. PUBG telemetry, for example, covers every player in the match but brings **no aim direction**, and `LogPlayerPosition` is sampled every ~10 seconds — so it enters as `events`, and the aim detectors do not run.
-
----
-
-</details>
-
-## 🌐 Platform Label Sources (16)
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-**16 platforms, six of them with no key at all:**
-
-| platform | what it delivers | key |
-|---|---|---|
-| FACEIT | own CS bans, elo, account age | yes |
-| Battlemetrics | aggregated community-server bans | yes |
-| PUBG | public match telemetry (becomes ingestion) | yes |
-| Steam Community | `vacBanned` from the XML profile — VAC **without a Steam key** | **no** |
-| OpenDota | Dota 2 profile and matches | **no** |
-| gametools | Battlefield stats (headshot %) | **no** |
-| Lichess | `tosViolation`: explicit cheating label | **no** |
-| Chess.com | account closed for *fair play* | **no** |
-| Riot | resolves Riot ID into PUUID (Riot publishes no bans) | yes |
-| Bungie | linked Destiny 2 profiles | yes |
-| Wargaming | WoT/WoWs account (disappearance = weak signal) | yes |
-| ballchasing | public Rocket League replays | yes |
-| osu! | profile; restricted account vanishes from API | yes |
-| OpenXBL | gamertag, gamerscore, Xbox catalogue | yes |
-| Tracker Network | CS2/VALORANT/etc. profile and stats | yes |
-| RuneScape | OSRS/RS3 hiscores: presence and account level | **no** |
-
-FACEIT bans on its own account and is usually faster than VAC; Battlemetrics aggregates community-server bans, which is the only real punishment in several survival games. Lichess and Chess.com are the only ones that publish the cheating label directly, without a key — the VAC `recheck`, for free. And the Steam XML profile gives `vacBanned` with no key at all, which lifts from zero anyone who has not yet requested an API key. All of them are labels independent of VAC.
-
-`csradar risk --cross` merges the ones that accept a SteamID into a single profile. The external risk **is not added** to the local one: whichever is larger wins, and each reason appears with its source in brackets. Adding would turn two weak suspicions into a false certainty.
-
----
-
-</details>
-
-## 🧠 Learning the Weights
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-The default weights are an informed guess. After a few hundred matches with `recheck` running, you can measure:
-
-```bash
-csradar train              # shows coefficients and metrics
-csradar train --apply      # replaces the guessed weights with the learned ones
-```
-
-Logistic regression in pure Python, auditable in one sitting. What is encoded in it:
-
-- **class weight** — without it the gradient ignores the positives;
-- **split by player**, never by observation — the same player appears in many matches, and splitting by observation would make the model memorize people instead of learning behavior;
-- **explicit refusal** below 60 players and 15 banned — below that, any precision number it showed would be a lie;
-- per-player metrics, with AUC, and the warning that negative means "not yet banned".
-
----
-
-</details>
-
-## 📊 Calibration with Your Own Base
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-The default thresholds are the author's guess. **Your data is the honest reference:**
-
-```bash
-csradar calibrate            # percentiles of each signal in YOUR base
-csradar calibrate --apply    # adopts the threshold derived from the 99th percentile
-```
-
-If a signal has a high median in your base, it is not detecting cheating — it is detecting your game, your tickrate, or a detector bias. The command warns when that happens.
-
----
-
-</details>
-
-## 🔁 Recurrence & Groups
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-```bash
-csradar recurring            # who scores high consistently
-csradar history STEAMID      # one player's arc across matches
-csradar explain STEAMID      # full reasoning on one match
-csradar rings                # players who always appear together
-```
-
-A high score in one match is noise; the same player high in five matches is something else. `recurring` brings a **consistency** column: near 1 means always scoring high, near 0 means an isolated peak pulled the average.
-
-`rings` alone proves nothing — friends play together. What matters is a fixed group in which several score high.
-
----
-
-</details>
-
-## 🤝 Sharing Labels with Other People
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-This is the real bottleneck of working alone: cheater is a rare class, and reaching the 15 banned players that training requires takes hundreds of matches and months of waiting. Two or three people exchanging features get there much faster.
-
-```bash
-csradar share --export dataset.json
-csradar share --inspect recebido1.json recebido2.json
-csradar share --train-with recebido1.json recebido2.json
-```
-
-The exported file **contains no** SteamID, name, map or demo name — only the signal values and the label. The SteamID becomes an HMAC with a random salt; without salt, hashing would protect nothing, because the SteamID space is small enough to be brute-forced.
-
----
-
-</details>
-
-## 🧩 Your Own Detectors, Without Touching the Core
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-```bash
-csradar plugins --init                    # creates the folder and an example
-csradar analyze demo.dem --plugins
-```
-
-A plugin is a `.py` with `REQUIRES`, `PRODUCES` and `analyze(...)` — the same contract as the internal detectors, so a plugin that matures can move into the core without rewriting. It goes through the same capability check, and a plugin that breaks does not bring analysis down: the error becomes a signal of its own and the rest continues.
-
-Loading a plugin executes the file — unavoidable in Python. That is why loading is explicit (`--plugins`), never automatic.
-
----
-
-</details>
-
-## ⚙️ Automation
-
-<details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
-
-```bash
-csradar selftest             # honest/cheater separation in ~30 s
-csradar daemon ~/replays --auto-watch --html ./relatorios
-csradar watchlist --add STEAM_1:0:12345 --reason "3 suspicious matches"
-csradar watchlist
-csradar analyze demo.dem --html relatorio.html --watch-hits
-csradar doctor
-csradar prune --keep 500 --confirm
-```
-
-`selftest` exists for the maintainer: after touching a detector, it answers in thirty seconds whether the change improved or broke things, without reading unit-test output.
-
-`prune` never discards ban history nor anyone on the watchlist — that very history is worth more over time.
-
-The `daemon` watches the folder and analyzes whatever appears, waiting for the file to stop growing first (a demo being downloaded has a different size from the final one). The `watchlist` alerts when a suspect reappears — that is how someone becomes a case: not by one match, but by recurrence.
-
-The HTML report is a single file, no CDN and no remote source: it opens a year from now and leaks to no server who you are analyzing.
-
----
-
-</details>
-
-## 💼 Business Rules & Semantics
+## 💼 Business Rules
 
 <details>
 <summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
@@ -694,7 +370,7 @@ The HTML report is a single file, no CDN and no remote source: it opens a year f
 
 </details>
 
-## ✨ Functional Requirements — Command Inventory
+## ✅ Functional Requirements
 
 <details>
 <summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
@@ -705,7 +381,7 @@ The HTML report is a single file, no CDN and no remote source: it opens a year f
 | `csradar scan --supported-only --artifacts` | Enumerate installed titles across 23 launcher formats |
 | `csradar demo` | Verify the pipeline without needing any demo |
 | `csradar analyze <path> --me <id> [--json] [--html] [--plugins] [--watch-hits]` | Analyze one demo or a whole folder |
-| `csradar config --steam-key <key>` | Configure the Steam API key |
+| `csradar config --steam-key` | Configure the Steam API key |
 | `csradar watch` | Account screening live (type `status` in the CS2 console) |
 | `csradar risk <steamid> [--deep] [--cross]` | Account risk cross-referencing platforms |
 | `csradar recheck --min-age-days 30` | Retroactive label from future bans |
@@ -729,7 +405,7 @@ The HTML report is a single file, no CDN and no remote source: it opens a year f
 
 </details>
 
-## ⚙️ Non-Functional Requirements
+## ⚡ Non-Functional Requirements
 
 <details>
 <summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
@@ -830,7 +506,7 @@ flowchart TD
 
 </details>
 
-## 🔐 Security & Privacy
+## 🔐 Security
 
 <details>
 <summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
@@ -897,7 +573,8 @@ csradar analyze "C:\...\csgo\replays\match730_003...dem" --me 7656119...
 csradar analyze ./replays --json relatorio.json
 
 # 3. account screening during the match (needs -condebug on CS2)
-csradar config --steam-key YOURKEY
+csradar config --steam-key
+# Enter the key at the hidden prompt.
 csradar watch            # type `status` in the game console
 
 # 4. risk of a single account
@@ -917,8 +594,9 @@ csradar ingest partida.jsonl --game rocket_league
 
 # 7. live, through official sources
 csradar realtime --install-gsi "...\game\csgo\cfg"
+# A random local token is stored in the private config file. Re-run this after upgrading.
 csradar realtime --gsi --log console.log
-csradar realtime --udp 0.0.0.0:27500          # your own dedicated server
+csradar realtime --udp 0.0.0.0:27500 --udp-source SERVER_IP          # your own dedicated server
 ```
 
 ### Automation & Learning (quick reference)
@@ -1052,4 +730,326 @@ That is why the output lists **round and tick** of every piece of evidence. Watc
 "A prioritization queue, never a verdict."
 ```
 
-</div>
+</div>## 🎮 Game Coverage & Launcher Scanning
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+**541 games catalogued.** `csradar games` classifies each into four levels, and the level determines which signals run:
+
+| level | what exists | signals available |
+|---|---|---|
+| **complete** | replay with per-tick view angles | all |
+| **positional** | per-tick positions, no aim | partial |
+| **events** | only kills and rounds | kill rhythm (weak) |
+| **account** | no readable replay | account risk and retroactive ban only |
+
+Current distribution: **51 complete, 11 positional, 167 events, 312 account.**
+
+CS2 and osu! are the only ones with a **native** adapter. Everything else at complete level arrives via external converter + `csradar ingest`, and there are many: the whole GoldSrc family (CS 1.6, CS:S, Condition Zero, TFC, DoD, HLDM, Ricochet, Deathmatch Classic), the id tech family (Quake 1/2/3/4, QuakeWorld, DOOM, OpenArena, Xonotic, Warsow, Urban Terror, RTCW, Wolf:ET, SoF2, Jedi Academy, Call of Duty 2 and 4), the Cube games (Sauerbraten, Red Eclipse, AssaultCube), Unreal Tournament 99/2004, Teeworlds/DDNet, TF2 and Rocket League. These formats record the input command per frame — and the command includes the view angle, which is exactly what the aim detectors need.
+
+Positional: Dota, Deadlock, osu!/osu!lazer, Trackmania, World of Tanks/Warships, UT3, CS2D, Beat Saber and Fortnite's local `.replay`. Events: dedicated Source and GoldSrc servers (with a generic entry for any game of each engine), Siege, the Relic and Blizzard RTS, Rust, Squad, Arma, DayZ, ARK, WoW, PlanetSide, EVE, Killing Floor, Sandstorm, Battlefield 3/4/Hardline via community server RCON, FiveM/SA-MP/MTA and the survival crowd with RCON.
+
+VALORANT, Apex, CoD, Overwatch, Tarkov, Roblox and company stay at **account** — not out of laziness, but because the industry closed replays precisely to hinder cheating, and the side effect is closing independent analysis too. Two tests lock this: no game with kernel-level anticheat can promise more than `account`, and no game can declare complete/positional without naming the adapter or converter that delivers the data.
+
+If a game exports replay or log in any format, convert it and feed the ingestion format (`csradar games --spec`): JSON, JSONL or CSV. What you provide determines what runs — without per-tick `pitch`/`yaw` the aim signals simply do not execute, and the report says on the first line what was left out. A low score on a poor source does not mean the player is clean, and the program repeats that on output so you are not misled.
+
+---
+
+</details>
+
+### 📋 Launcher Scanners (23)
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+`csradar scan` enumerates installed titles, each with its own format:
+
+| platform | how |
+|---|---|
+| Steam | `libraryfolders.vdf` + `appmanifest_*.acf` (own KeyValues parser) |
+| Epic | `.item` JSON manifests |
+| Legendary/Heroic | `installed.json` (alternative Epic client, Linux) |
+| GOG Galaxy | registry + `galaxy-2.0.db` (SQLite, read-only) |
+| Xbox / Game Pass | `.GamingRoot` on each drive root + `AppxManifest.xml` |
+| Battle.net | `Battle.net.config` (JSON) |
+| Riot | `RiotClientInstalls.json` |
+| EA / Origin | `LocalContent` + `EA Desktop/InstallData` |
+| Ubisoft | Ubisoft Launcher registry |
+| Rockstar | Rockstar Games registry |
+| Amazon Games | `GameInstallInfo.sqlite` |
+| itch.io | `butler.db` (SQLite) |
+| Lutris | `pga.db` (SQLite, Linux) |
+| Heroic | `installed.json` from Epic, GOG and Amazon |
+| Meta / Oculus | JSON manifests + `Oculus/Software` (VR catalogue) |
+| Wargaming | Game Center `preferences.xml` |
+| Minecraft | existence of `.minecraft` — the launcher keeps no inventory |
+| Roblox | `Roblox/Versions` |
+| non-Steam shortcuts | `shortcuts.vdf` (**binary** VDF, own parser) |
+| Flatpak | `/var/lib/flatpak/app` and the user one (Linux) |
+| Snap | `/snap` (Linux) |
+| known folders | Riot, Battlestate, HoYoPlay, Nexon, NCSOFT, Garena, NetEase, Oculus, Epic, EA |
+| Uninstall registry | safety net for everything that has an uninstaller |
+
+> [!NOTE]
+> Steam is also searched on Linux and macOS paths. A scanner that breaks (corrupted launcher, locked database, denied permission) does not bring the sweep down — the error is recorded and the rest continues.
+
+---
+
+</details>
+
+### 📉 Games Outside the List
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+> Merged into the coverage section — see [Game Coverage](#-game-coverage--launcher-scanning) and [Converters](#-converters--bringing-other-games). The ingestion format (`csradar games --spec`, `csradar ingest`) accepts JSON, JSONL or CSV; every converter declares only the capabilities the data truly sustains.
+
+---
+
+</details>
+
+### 🕒 Real-Time Sources — Four Official Feeds
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+This program maintains the roster live, kicks off account screening for each player as soon as they appear, and runs the kill-rhythm signal when there is a server log. **Aim analysis does not run live** — other players' view angles are not in any official source. When the match ends, analyze the demo.
+
+| source | what it delivers | requires |
+|---|---|---|
+| `--udp HOST:PORT --udp-source SERVER_IP` | full live events | dedicated server **yours** (`logaddress_add`) |
+| `--log file` | the same, reading the log from disk | access to the log |
+| `--gsi` | scoreboard, round, roster while observing | no `-condebug`; a GSI config (`--install-gsi`) |
+| `--rcon HOST:PORT` | prompts for the password without echo; RCON is unencrypted, so use a trusted network | your server |
+
+> [!IMPORTANT]
+> An honest GSI limitation: the `allplayers` block only comes when you are watching/observing. In a regular match it delivers only your own player. There is no official workaround, and the unofficial one is exactly what this project refuses to do.
+
+---
+
+</details>
+
+### 🧭 The Signals — Aim & Behavior Detectors
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+| signal | what it measures | why it is specific |
+|---|---|---|
+| `snap` | aim goes from >12° to <2.5° in a few ticks | also requires **absence of overshoot** and **stability after locking**. A fast human flick crosses that distance in one tick at 64 Hz, so the transition alone distinguishes nothing |
+| `jitter` | standard deviation of angular error after locking | a human oscillates; software correction stays flat |
+| `reaction` | time between the target appearing and the first shot | only measured when the player was **holding an angle**. If he turned to the target himself, the "FOV entry" is his own work and the time means nothing |
+| `tracking` | aim follows a distant enemy without firing | requires that the **angle to the target changed** during the episode. Without it we would be counting crosshair placement, which is what a good player does on purpose |
+| `prefire` | aim already glued to the target 0.5 s and 1 s before the kill | doesn't depend on "FOV entry", which never happens for someone who sees the enemy the whole time |
+| `recoil` | low average error **and** low dispersion across a burst | compensating well is trainable skill, so "compensated well" is not a signal. What denounces is the *shape*: a human corrects in cycles (errs, over-draws, corrects); software subtracts a vector and the error stays flat |
+| `movement` | aim jumps and **returns** to the source angle in 1–2 ticks | the "silent aim". The jump size barely matters — what denounces is the precision of the return. Nobody turns 40° and returns to the same angle with half-a-degree error |
+| `context` | kills through smoke, wall, without aim | each isolated rate has an innocent explanation; the signal only grows when two categories rise together. Needs per-kill flags, which today only CS2 delivers |
+| `tremor` | absence of the hand's micro-tremor in the cursor path (2D) | a human hand never draws a clean curve; aim-assist interpolation does. Measures jerk normalized by speed, only where there is movement |
+| `cursor_jump` | cursor jump followed by a stop (2D) | a hand does not teleport; repositioning software does |
+| `key_timing` | dispersion of click durations near zero (2D) | relax presses with machine regularity even when the average looks plausible |
+| `burst` | multikill too compressed and intervals too regular | **weak.** The only signal that survives without view angles. A legitimate AWP ace produces the same pattern, and server log has 1-second resolution. When it is the only signal available, the score is capped at 60 |
+
+**HS% and K/D do not enter the score.** They point at good players, not cheaters. The final score is a weighted average of the signals, with reduced weight for signals with insufficient samples, and a small bonus when two independent signals are strong at the same time.
+
+---
+
+</details>
+
+### 🎵 osu! — Second Native Adapter
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+The `.osr` is a public format that uses LZMA "alone", which ships in the stdlib — so this adapter has **no dependency at all**. It reads cursor position at ~60 Hz and per-frame key state: the rawest input data any game distributes publicly.
+
+```bash
+csradar analyze replay.osr
+```
+
+With no enemy and no view angle, its own family of 2D detectors runs (`tremor`, `cursor_jump`, `key_timing`) and the 3D ones stay out — the same capability mechanism as always. Nothing here looks at note hit accuracy: without the beatmap there is no way to know what was correct, and guessing would produce accusation based on nothing.
+
+---
+
+</details>
+
+### 🔁 Converters — Bringing Other Games
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+Writing one binary parser per game does not scale, and for most there is no readable replay. What scales is converting the output of tools that already exist:
+
+```bash
+csradar convert --from pubg telemetria.json --analyze
+csradar convert --from r6 partida.json --analyze
+csradar convert --from map dados.json --spec meu_mapa.json --analyze
+csradar convert --example-spec      # skeleton of the mapping
+```
+
+The `map` mode is the important one: a ten-line rules file binds **any** JSON to the internal format, with no new code. The path syntax has `a.b.c`, `a[]` for iterating lists and `$parent.campo` to reach the enclosing object — because the frame number is almost always one level above the player.
+
+Each converter declares only the capabilities the data actually sustains. PUBG telemetry, for example, covers every player in the match but brings **no aim direction**, and `LogPlayerPosition` is sampled every ~10 seconds — so it enters as `events`, and the aim detectors do not run.
+
+---
+
+</details>
+
+### 🌐 Platform Label Sources (16)
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+**16 platforms, six of them with no key at all:**
+
+| platform | what it delivers | key |
+|---|---|---|
+| FACEIT | own CS bans, elo, account age | yes |
+| Battlemetrics | aggregated community-server bans | yes |
+| PUBG | public match telemetry (becomes ingestion) | yes |
+| Steam Community | `vacBanned` from the XML profile — VAC **without a Steam key** | **no** |
+| OpenDota | Dota 2 profile and matches | **no** |
+| gametools | Battlefield stats (headshot %) | **no** |
+| Lichess | `tosViolation`: explicit cheating label | **no** |
+| Chess.com | account closed for *fair play* | **no** |
+| Riot | resolves Riot ID into PUUID (Riot publishes no bans) | yes |
+| Bungie | linked Destiny 2 profiles | yes |
+| Wargaming | WoT/WoWs account (disappearance = weak signal) | yes |
+| ballchasing | public Rocket League replays | yes |
+| osu! | profile; restricted account vanishes from API | yes |
+| OpenXBL | gamertag, gamerscore, Xbox catalogue | yes |
+| Tracker Network | CS2/VALORANT/etc. profile and stats | yes |
+| RuneScape | OSRS/RS3 hiscores: presence and account level | **no** |
+
+FACEIT bans on its own account and is usually faster than VAC; Battlemetrics aggregates community-server bans, which is the only real punishment in several survival games. Lichess and Chess.com are the only ones that publish the cheating label directly, without a key — the VAC `recheck`, for free. And the Steam XML profile gives `vacBanned` with no key at all, which lifts from zero anyone who has not yet requested an API key. All of them are labels independent of VAC.
+
+`csradar risk --cross` merges the ones that accept a SteamID into a single profile. The external risk **is not added** to the local one: whichever is larger wins, and each reason appears with its source in brackets. Adding would turn two weak suspicions into a false certainty.
+
+---
+
+</details>
+
+### 🧠 Learning the Weights
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+The default weights are an informed guess. After a few hundred matches with `recheck` running, you can measure:
+
+```bash
+csradar train              # shows coefficients and metrics
+csradar train --apply      # replaces the guessed weights with the learned ones
+```
+
+Logistic regression in pure Python, auditable in one sitting. What is encoded in it:
+
+- **class weight** — without it the gradient ignores the positives;
+- **split by player**, never by observation — the same player appears in many matches, and splitting by observation would make the model memorize people instead of learning behavior;
+- **explicit refusal** below 60 players and 15 banned — below that, any precision number it showed would be a lie;
+- per-player metrics, with AUC, and the warning that negative means "not yet banned".
+
+---
+
+</details>
+
+### 📊 Calibration with Your Own Base
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+The default thresholds are the author's guess. **Your data is the honest reference:**
+
+```bash
+csradar calibrate            # percentiles of each signal in YOUR base
+csradar calibrate --apply    # adopts the threshold derived from the 99th percentile
+```
+
+If a signal has a high median in your base, it is not detecting cheating — it is detecting your game, your tickrate, or a detector bias. The command warns when that happens.
+
+---
+
+</details>
+
+### 🔁 Recurrence & Groups
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+```bash
+csradar recurring            # who scores high consistently
+csradar history STEAMID      # one player's arc across matches
+csradar explain STEAMID      # full reasoning on one match
+csradar rings                # players who always appear together
+```
+
+A high score in one match is noise; the same player high in five matches is something else. `recurring` brings a **consistency** column: near 1 means always scoring high, near 0 means an isolated peak pulled the average.
+
+`rings` alone proves nothing — friends play together. What matters is a fixed group in which several score high.
+
+---
+
+</details>
+
+### 🤝 Sharing Labels with Other People
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+This is the real bottleneck of working alone: cheater is a rare class, and reaching the 15 banned players that training requires takes hundreds of matches and months of waiting. Two or three people exchanging features get there much faster.
+
+```bash
+csradar share --export dataset.json
+csradar share --inspect recebido1.json recebido2.json
+csradar share --train-with recebido1.json recebido2.json
+```
+
+The exported file **contains no** SteamID, name, map or demo name — only the signal values and the label. The SteamID becomes an HMAC with a random salt; without salt, hashing would protect nothing, because the SteamID space is small enough to be brute-forced.
+
+---
+
+</details>
+
+### 🧩 Your Own Detectors, Without Touching the Core
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+```bash
+csradar plugins --init                    # creates the folder and an example
+csradar analyze demo.dem --plugins
+```
+
+A plugin is a `.py` with `REQUIRES`, `PRODUCES` and `analyze(...)` — the same contract as the internal detectors, so a plugin that matures can move into the core without rewriting. It goes through the same capability check, and a plugin that breaks does not bring analysis down: the error becomes a signal of its own and the rest continues.
+
+Loading a plugin executes the file — unavoidable in Python. That is why loading is explicit (`--plugins`), never automatic.
+
+---
+
+</details>
+
+### ⚙️ Automation
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+```bash
+csradar selftest             # honest/cheater separation in ~30 s
+csradar daemon ~/replays --auto-watch --html ./relatorios
+csradar watchlist --add STEAM_1:0:12345 --reason "3 suspicious matches"
+csradar watchlist
+csradar analyze demo.dem --html relatorio.html --watch-hits
+csradar doctor
+csradar prune --keep 500 --confirm
+```
+
+`selftest` exists for the maintainer: after touching a detector, it answers in thirty seconds whether the change improved or broke things, without reading unit-test output.
+
+`prune` never discards ban history nor anyone on the watchlist — that very history is worth more over time.
+
+The `daemon` watches the folder and analyzes whatever appears, waiting for the file to stop growing first (a demo being downloaded has a different size from the final one). The `watchlist` alerts when a suspect reappears — that is how someone becomes a case: not by one match, but by recurrence.
+
+The HTML report is a single file, no CDN and no remote source: it opens a year from now and leaks to no server who you are analyzing.
+
+---
+
+</details>

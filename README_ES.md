@@ -51,7 +51,7 @@
 
 ---
 
-## 📑 Índice
+## 📑 Tabla de Contenidos
 
 <details>
 <summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
@@ -208,28 +208,43 @@ La pieza central es el **modelo de demo normalizado** en `models.py`: todo juego
 
 </details>
 
-## 🛠️ Stack Tecnológica
+## 🛠️ Stack Tecnológico
 
 <details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+<summary>Haga clic para expandir o contraer esta sección</summary>
 
-| Capa | Tecnología | Propósito |
-|------|-----------|-----------|
-| 🧠 **Lenguaje** | Python 3.10+ (probado en 3.14) | Todo |
-| 📦 **Instalación base** | Pura stdlib | `pip install -e .` — el modo sintético funciona sin extras |
-| 🎮 **Parsing de demo** | demoparser2 0.42 (polars) | Leer `.dem` de verdad; el adaptador acepta polars y pandas |
-| 🗄️ **Almacenamiento** | SQLite | Sin servidor, sin infraestructura |
-| 📄 **Informes** | HTML de archivo único autocontenido | Sin CDN, sin fuente remota; abre dentro de un año y no filtra nada |
-| 🧠 **ML** | Regresión logística en Python puro | Auditable de una sentada; rechaza por debajo del mínimo de muestra |
-| 🏗️ **Replay de osu!** | LZMA "alone" de la stdlib | Lector/escritor nativo de `.osr` con **cero dependencias** |
-| 🔌 **Red** | `urllib` para la Steam API | Sin dependencia de `requests` |
-| 🎲 **Datos sintéticos** | `demo/synthetic.py` | Partidas con cheaters conocidos, para pruebas y selftest |
+Consulte el manifiesto del proyecto y las instrucciones de instalación existentes para confirmar versiones y dependencias opcionales.
 
----
+| Layer | Technology | Version | Purpose |
+|---|---|---|---|
+| Runtime | See project manifest | Configured version | Execute the application |
+| Data | See repository configuration | Configured version | Persist or exchange project data |
 
 </details>
 
-## 📐 Patrones de Diseño Aplicados
+
+---
+
+<div align="center">
+
+---
+
+### 📡 cs-cheat-radar
+
+*Replays, logs de servidor y APIs públicas — sin tocar el proceso de ningún juego.*
+
+[![Python](https://img.shields.io/badge/Powered%20by-Python%203.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)]()
+[![Juegos](https://img.shields.io/badge/541%20Juegos-4%20Niveles-FF6B35?style=flat-square&logo=gamepad&logoColor=white)]()
+[![Plataformas](https://img.shields.io/badge/16%20Plataformas%20%2F%206%20sin%20clave-8B5CF6?style=flat-square&logo=radar&logoColor=white)]()
+
+<br/>
+
+```
+"Cola de priorización, nunca veredicto."
+```
+
+</div>
+## 🎨 Patrones de Diseño Aplicados
 
 <details>
 <summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
@@ -348,331 +363,7 @@ Ver también [MANUTENCAO.md](MANUTENCAO.md): lo que deliberadamente no se constr
 
 </details>
 
-## 🎮 Cobertura por Juego & Escaneo de Launchers
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-**541 juegos catalogados.** `csradar games` clasifica cada uno en cuatro niveles, y el nivel determina qué señales corren:
-
-| nivel | qué existe | señales disponibles |
-|---|---|---|
-| **completo** | replay con ángulo de visión por tick | todas |
-| **posicional** | posiciones por tick, sin mira | parciales |
-| **eventos** | solo kills y rounds | ritmo de kills (débil) |
-| **cuenta** | ningún replay legible | solo riesgo de cuenta y ban retroactivo |
-
-Distribución actual: **51 completo, 11 posicional, 167 eventos, 312 cuenta.**
-
-CS2 y osu! son los únicos con adaptador **nativo**. Todo el resto de nivel completo llega por conversor externo + `csradar ingest`, y son muchos: la familia GoldSrc entera (CS 1.6, CS:S, Condition Zero, TFC, DoD, HLDM, Ricochet, Deathmatch Classic), la familia id tech (Quake 1/2/3/4, QuakeWorld, DOOM, OpenArena, Xonotic, Warsow, Urban Terror, RTCW, Wolf:ET, SoF2, Jedi Academy, Call of Duty 2 y 4), los Cube (Sauerbraten, Red Eclipse, AssaultCube), Unreal Tournament 99/2004, Teeworlds/DDNet, TF2 y Rocket League. Esos formatos graban el comando de entrada por cuadro — y el comando incluye el ángulo de visión, que es exactamente lo que los detectores de mira necesitan.
-
-Posicional: Dota, Deadlock, osu!/osu!lazer, Trackmania, World of Tanks/Warships, UT3, CS2D, Beat Saber y el `.replay` local de Fortnite. Eventos: servidor dedicado Source y GoldSrc (con una entrada genérica para cualquier juego de cada motor), Siege, los RTS de Relic y de Blizzard, Rust, Squad, Arma, DayZ, ARK, WoW, PlanetSide, EVE, Killing Floor, Sandstorm, Battlefield 3/4/Hardline vía RCON de servidor comunitario, FiveM/SA-MP/MTA y el grupo de supervivencia con RCON.
-
-VALORANT, Apex, CoD, Overwatch, Tarkov, Roblox y compañía quedan en **cuenta** — no por pereza, sino porque la industria cerró los replays justamente para dificultar el cheat, y el efecto secundario es cerrar también el análisis independiente. Dos pruebas lo fijan: ningún juego con anticheat en kernel puede prometer más que `cuenta`, y ningún juego puede declarar nivel completo/posicional sin nombrar el adaptador o el conversor que entrega el dato.
-
-Si el juego exporta replay o log en cualquier formato, conviértelo y alimenta el formato de ingestión (`csradar games --spec`): JSON, JSONL o CSV. Lo que proporciones determina qué corre — sin `pitch`/`yaw` por tick las señales de mira simplemente no se ejecutan, y el informe dice en la primera línea lo que quedó fuera. Un score bajo en una fuente pobre no significa jugador limpio, y el programa lo repite en la salida para que no te engañes.
-
----
-
-</details>
-
-## 📋 Scanners de Launcher (23)
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-`csradar scan` enumera los títulos instalados, cada uno con su propio formato:
-
-| plataforma | cómo |
-|---|---|
-| Steam | `libraryfolders.vdf` + `appmanifest_*.acf` (parser de KeyValues propio) |
-| Epic | manifiestos `.item` JSON |
-| Legendary/Heroic | `installed.json` (cliente Epic alternativo, Linux) |
-| GOG Galaxy | registro + `galaxy-2.0.db` (SQLite, solo lectura) |
-| Xbox / Game Pass | `.GamingRoot` en la raíz de los discos + `AppxManifest.xml` |
-| Battle.net | `Battle.net.config` (JSON) |
-| Riot | `RiotClientInstalls.json` |
-| EA / Origin | `LocalContent` + `EA Desktop/InstallData` |
-| Ubisoft | registro del Ubisoft Launcher |
-| Rockstar | registro de Rockstar Games |
-| Amazon Games | `GameInstallInfo.sqlite` |
-| itch.io | `butler.db` (SQLite) |
-| Lutris | `pga.db` (SQLite, Linux) |
-| Heroic | `installed.json` de Epic, GOG y Amazon |
-| Meta / Oculus | manifiestos JSON + `Oculus/Software` (catálogo VR) |
-| Wargaming | `preferences.xml` del Game Center |
-| Minecraft | existencia de `.minecraft` — el launcher no guarda inventario |
-| Roblox | `Roblox/Versions` |
-| atajos no-Steam | `shortcuts.vdf` (VDF **binario**, parser propio) |
-| Flatpak | `/var/lib/flatpak/app` y el del usuario (Linux) |
-| Snap | `/snap` (Linux) |
-| carpetas conocidas | Riot, Battlestate, HoYoPlay, Nexon, NCSOFT, Garena, NetEase, Oculus, Epic, EA |
-| registro Uninstall | red de seguridad para todo lo que tiene desinstalador |
-
-> [!NOTE]
-> Steam también se busca en las rutas de Linux y macOS. Un scanner que se rompe (launcher corrupto, base bloqueada, permiso denegado) no tumba el escaneo: el error queda registrado y el resto continúa.
-
----
-
-</details>
-
-## 📉 Juego Fuera de la Lista
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-> Fusionado en la sección de cobertura — ver [Cobertura por Juego](#-cobertura-por-juego--escaneo-de-launchers) y [Conversores](#-conversores--trayendo-otros-juegos). El formato de ingestión (`csradar games --spec`, `csradar ingest`) acepta JSON, JSONL o CSV; cada conversor declara solo las capacidades que el dato realmente sostiene.
-
----
-
-</details>
-
-## 🕒 Fuentes de Tiempo Real — Cuatro Feeds Oficiales
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-En vivo, el programa mantiene el roster, dispara la detección de cuenta de cada jugador en cuanto aparece, y ejecuta la señal de ritmo de kills cuando hay log de servidor. **El análisis de mira no corre en vivo** — el ángulo de visión de los otros jugadores no está en ninguna fuente oficial. Al terminar la partida, analiza la demo.
-
-| fuente | qué entrega | exige |
-|---|---|---|
-| `--udp host:puerto` | eventos completos en vivo | servidor dedicado **tuyo** (`logaddress_add`) |
-| `--log archivo` | lo mismo, leyendo el log en disco | acceso al log |
-| `--gsi` | marcador, round, roster al observar | `-condebug` no; config del GSI (`--install-gsi`) |
-| `--rcon host:puerto:contraseña` | `status` periódico | tu servidor |
-
-> [!IMPORTANT]
-> Una limitación honesta del GSI: el bloque `allplayers` solo viene cuando estás mirando/observando. En una partida normal entrega solo a tu propio jugador. No hay contorno oficial, y el no oficial es exactamente lo que este proyecto se niega a hacer.
-
----
-
-</details>
-
-## 🧭 Las Señales — Detectores de Mira & Comportamiento
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-| señal | qué mide | por qué es específica |
-|---|---|---|
-| `snap` | la mira sale de >12° y llega a <2,5° en pocos ticks | exige también **ausencia de overshoot** y **estabilidad después de trabar**. Un flick humano rápido cruza esa distancia en un tick a 64 Hz, así que la transición sola no distingue nada |
-| `jitter` | desviación estándar del error angular después de trabar | el humano oscila; la corrección por software queda plana |
-| `reaction` | tiempo entre que el objetivo aparece y el primer disparo | solo se mide cuando el jugador estaba **sosteniendo un ángulo**. Si él mismo giró hasta el objetivo, la "entrada al FOV" es obra suya y el tiempo no significa nada |
-| `tracking` | la mira sigue a un enemigo lejano sin disparar | exige que el **ángulo hacia el objetivo haya cambiado** durante el episodio. Sin eso contaríamos crosshair placement, que es lo que un buen jugador hace a propósito |
-| `prefire` | la mira ya pegada al objetivo 0,5 s y 1 s antes de la kill | no depende de "entrada al FOV", que nunca pasa para quien ve al enemigo todo el tiempo |
-| `recoil` | error medio **y** dispersión bajos a lo largo de una ráfaga | compensar bien es habilidad entrenable, así que "compensó bien" no es señal. Lo que delata es la *forma*: el humano corrige en ciclo (erra, tira de más, corrige); el software resta un vector y el error queda plano |
-| `movement` | la mira salta y **regresa** al ángulo de origen en 1–2 ticks | el "silent aim". El tamaño del salto casi no importa — lo que delata es la precisión del regreso. Nadie gira 40° y vuelve al mismo ángulo con medio grado de error |
-| `context` | kills a través de humo, pared, sin mirar | cada tasa aislada tiene explicación inocente; la señal solo crece cuando dos categorías suben juntas. Necesita las flags por kill, que hoy solo entrega CS2 |
-| `tremor` | ausencia del micro-temblor de la mano en la trayectoria del cursor (2D) | la mano humana nunca dibuja una curva limpia; la interpolación de aim assist, sí. Mide el jerk normalizado por la velocidad, y solo donde hay movimiento |
-| `cursor_jump` | salto de cursor seguido de parada (2D) | la mano no se teletransporta; el software que reposiciona el cursor, sí |
-| `key_timing` | dispersión de la duración de los clics cerca de cero (2D) | relax presiona con regularidad de máquina incluso cuando la media parece plausible |
-| `burst` | multikill demasiado comprimido e intervalos demasiado regulares | **débil.** Es la única que sobrevive sin ángulo de visión. Un ace de AWP legítimo produce el mismo patrón, y el log de servidor tiene resolución de 1 segundo. Cuando es la única señal disponible, el score se limita a 60 |
-
-**HS% y K/D no entran al score.** Apuntan a gente buena, no a cheaters. El score final es el promedio ponderado de las señales, con peso reducido para señales sin muestra suficiente y un bono pequeño cuando dos señales independientes son fuertes a la vez.
-
----
-
-</details>
-
-## 🎵 osu! — Segundo Adaptador Nativo
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-El `.osr` es formato público y usa LZMA "alone", que viene en la stdlib — así que este adaptador **no tiene dependencia alguna**. Lee la posición del cursor a ~60 Hz y el estado de las teclas cuadro a cuadro: el dato de entrada más crudo que cualquier juego distribuye públicamente.
-
-```bash
-csradar analyze replay.osr
-```
-
-Como no hay enemigo ni ángulo de visión, corre una familia propia de detectores 2D (`tremor`, `cursor_jump`, `key_timing`) y los 3D quedan fuera — el mismo mecanismo de capacidad de siempre. Nada aquí mira la precisión de notas: sin el beatmap no hay forma de saber qué era lo correcto, y adivinarlo produciría una acusación basada en nada.
-
----
-
-</details>
-
-## 🔁 Conversores — Trayendo Otros Juegos
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-Escribir un parser binario por juego no escala, y para la mayoría ni siquiera hay replay legible. Lo que escala es convertir la salida de las herramientas que ya existen:
-
-```bash
-csradar convert --from pubg telemetria.json --analyze
-csradar convert --from r6 partida.json --analyze
-csradar convert --from map dados.json --spec meu_mapa.json --analyze
-csradar convert --example-spec      # esqueleto del mapeo
-```
-
-El modo `map` es el importante: un archivo de reglas de diez líneas conecta **cualquier** JSON al formato interno, sin código nuevo. La sintaxis de ruta tiene `a.b.c`, `a[]` para iterar listas y `$parent.campo` para alcanzar el objeto de arriba — porque el número del frame casi siempre está un nivel por encima del jugador.
-
-Cada conversor declara solo las capacidades que el dato realmente sostiene. La telemetría de PUBG, por ejemplo, cubre a todos los jugadores de la partida pero **no trae dirección de mira**, y `LogPlayerPosition` se muestrea cada ~10 segundos — así que entra como `eventos`, y los detectores de mira no corren.
-
----
-
-</details>
-
-## 🌐 Plataformas de Etiqueta (16)
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-**16 plataformas, seis de ellas sin ninguna clave:**
-
-| plataforma | qué entrega | clave |
-|---|---|---|
-| FACEIT | bans propios de CS, elo, edad de la cuenta | sí |
-| Battlemetrics | bans agregados de servidores comunitarios | sí |
-| PUBG | telemetría pública de la partida (se vuelve ingestión) | sí |
-| Steam Community | `vacBanned` del perfil XML — VAC **sin clave de Steam** | **no** |
-| OpenDota | perfil y partidas de Dota 2 | **no** |
-| gametools | estadísticas de Battlefield (headshot %) | **no** |
-| Lichess | `tosViolation`: etiqueta explícita de trampa | **no** |
-| Chess.com | cuenta cerrada por *fair play* | **no** |
-| Riot | resuelve Riot ID en PUUID (Riot no publica bans) | sí |
-| Bungie | perfiles de Destiny 2 vinculados | sí |
-| Wargaming | cuenta de WoT/WoWs (desaparición = señal débil) | sí |
-| ballchasing | replays públicos de Rocket League | sí |
-| osu! | perfil; la cuenta restringida desaparece de la API | sí |
-| OpenXBL | gamertag, gamerscore, catálogo de Xbox | sí |
-| Tracker Network | perfil y estadísticas de CS2/VALORANT/etc. | sí |
-| RuneScape | hiscores OSRS/RS3: presencia y nivel de la cuenta | **no** |
-
-FACEIT banea por cuenta propia y suele ser más rápida que el VAC; Battlemetrics agrega bans de servidores comunitarios, que es el único castigo real en varios juegos de supervivencia. Lichess y Chess.com son las únicas que publican la etiqueta de trampa directa, sin clave — el `recheck` del VAC, gratis. Y el perfil XML de Steam da `vacBanned` sin clave alguna, lo que saca del cero a quien todavía no pidió clave de API. Todas son etiqueta independiente del VAC.
-
-`csradar risk --cross` fusiona las que aceptan SteamID en un solo perfil. El riesgo externo **no se suma** al local: se queda el mayor de los dos, y cada motivo aparece con la fuente entre corchetes. Sumar convertiría dos sospechas débiles en una certeza falsa.
-
----
-
-</details>
-
-## 🧠 Aprendiendo los Pesos
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-Los pesos por defecto son una suposición informada. Después de unos cientos de partidas con `recheck` corriendo, se puede medir:
-
-```bash
-csradar train              # muestra coeficientes y métricas
-csradar train --apply      # sustituye los pesos adivinados por los aprendidos
-```
-
-Regresión logística en Python puro, auditable de una sentada. Lo que está codificado en ella:
-
-- **peso de clase** — sin esto el gradiente ignora a los positivos;
-- **división por jugador**, nunca por observación — el mismo jugador aparece en varias partidas, y dividir por observación haría que el modelo memorizara personas en vez de aprender comportamiento;
-- **rechazo explícito** por debajo de 60 jugadores y 15 baneados — por debajo de eso, el número de precisión que mostrara sería mentira;
-- métricas por jugador, con AUC, y el aviso de que negativo es "aún no baneado".
-
----
-
-</details>
-
-## 📊 Calibración con tu Propia Base
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-Los umbrales por defecto son suposición del autor. **Tus datos son la referencia honesta:**
-
-```bash
-csradar calibrate            # percentiles de cada señal en TU base
-csradar calibrate --apply    # adopta el umbral derivado del percentil 99
-```
-
-Si una señal tiene mediana alta en tu base, no está detectando trampa — está detectando tu juego, tu tickrate o un sesgo del detector. El comando avisa cuando pasa eso.
-
----
-
-</details>
-
-## 🔁 Reincidencia y Grupos
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-```bash
-csradar recurring            # quién puntúa alto de forma consistente
-csradar history STEAMID      # trayectoria de un jugador entre partidas
-csradar explain STEAMID      # razonamiento completo en una partida
-csradar rings                # jugadores que aparecen siempre juntos
-```
-
-Un score alto en una partida es ruido; el mismo jugador alto en cinco partidas es otra cosa. `recurring` trae una columna de **consistencia**: cerca de 1 significa puntuar alto siempre, cerca de 0 significa que un pico aislado jaló el promedio.
-
-`rings` no prueba nada por sí solo — los amigos juegan juntos. Lo que importa es un grupo fijo en el que varios puntúan alto.
-
----
-
-</details>
-
-## 🤝 Intercambiando Etiquetas con Otras Personas
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-Este es el verdadero cuello de botella de trabajar solo: el cheater es una clase rara, y llegar a los 15 baneados que exige el entrenamiento lleva cientos de partidas y meses de espera. Dos o tres personas intercambiando características llegan mucho antes.
-
-```bash
-csradar share --export dataset.json
-csradar share --inspect recebido1.json recebido2.json
-csradar share --train-with recebido1.json recebido2.json
-```
-
-El archivo exportado **no contiene** SteamID, nombre, mapa ni nombre de demo — solo los valores de las señales y la etiqueta. El SteamID se vuelve HMAC con sal aleatoria; sin sal, el hash no protegería nada, porque el espacio de SteamID es lo bastante pequeño como para ser barrido por fuerza bruta.
-
----
-
-</details>
-
-## 🧩 Plugins — Detectores Propios, sin Tocar el Núcleo
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-```bash
-csradar plugins --init                    # crea la carpeta y un ejemplo
-csradar analyze demo.dem --plugins
-```
-
-Un plugin es un `.py` con `REQUIRES`, `PRODUCES` y `analyze(...)` — el mismo contrato que los detectores internos, así que un plugin que madura se puede mover al núcleo sin reescribirlo. Pasa por la misma comprobación de capacidad, y un plugin que se rompe no tumba el análisis: el error se vuelve una señal propia y el resto continúa.
-
-Cargar un plugin ejecuta el archivo — inevitable en Python. Por eso la carga es explícita (`--plugins`), nunca automática.
-
----
-
-</details>
-
-## ⚙️ Automatización
-
-<details>
-<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
-
-```bash
-csradar selftest             # separación honesto/cheater en ~30 s
-csradar daemon ~/replays --auto-watch --html ./relatorios
-csradar watchlist --add STEAM_1:0:12345 --reason "3 partidas sospechosas"
-csradar watchlist
-csradar analyze demo.dem --html relatorio.html --watch-hits
-csradar doctor
-csradar prune --keep 500 --confirm
-```
-
-`selftest` existe para el mantenedor: después de tocar un detector, en treinta segundos responde si el cambio mejoró o estropeó las cosas, sin necesidad de leer la salida de pruebas unitarias.
-
-`prune` nunca descarta historial de ban ni a quien está en la watchlist — es exactamente ese historial el que vale más con el tiempo.
-
-El `daemon` vigila la carpeta y analiza lo que aparezca, esperando antes a que el archivo deje de crecer (una demo descargándose tiene un tamaño distinto del final). La `watchlist` avisa cuando un sospechoso reaparece — así es como alguien se convierte en caso: no por una partida, sino por reincidencia.
-
-El informe HTML es un solo archivo, sin CDN y sin fuente remota: abre dentro de un año y no filtra a ningún servidor a quién estás analizando.
-
----
-
-</details>
-
-## 💼 Reglas de Negocio & Semántica
+## 💼 Reglas de Negocio
 
 <details>
 <summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
@@ -695,7 +386,7 @@ El informe HTML es un solo archivo, sin CDN y sin fuente remota: abre dentro de 
 
 </details>
 
-## ✨ Requisitos Funcionales — Inventario de Comandos
+## ✅ Requisitos Funcionales
 
 <details>
 <summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
@@ -706,7 +397,7 @@ El informe HTML es un solo archivo, sin CDN y sin fuente remota: abre dentro de 
 | `csradar scan --supported-only --artifacts` | Enumera títulos instalados en 23 formatos de launcher |
 | `csradar demo` | Verifica el pipeline sin necesitar ninguna demo |
 | `csradar analyze <ruta> --me <id> [--json] [--html] [--plugins] [--watch-hits]` | Analiza una demo o una carpeta entera |
-| `csradar config --steam-key <clave>` | Configura la clave de la Steam API |
+| `csradar config --steam-key` | Configura la clave de la Steam API |
 | `csradar watch` | Detección de cuenta en vivo (escribe `status` en la consola de CS2) |
 | `csradar risk <steamid> [--deep] [--cross]` | Riesgo de cuenta cruzando plataformas |
 | `csradar recheck --min-age-days 30` | Etiqueta retroactiva de bans futuros |
@@ -730,7 +421,7 @@ El informe HTML es un solo archivo, sin CDN y sin fuente remota: abre dentro de 
 
 </details>
 
-## ⚙️ Requisitos No Funcionales
+## ⚡ Requisitos No Funcionales
 
 <details>
 <summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
@@ -831,7 +522,7 @@ flowchart TD
 
 </details>
 
-## 🔐 Seguridad & Privacidad
+## 🔐 Seguridad
 
 <details>
 <summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
@@ -898,7 +589,8 @@ csradar analyze "C:\...\csgo\replays\match730_003...dem" --me 7656119...
 csradar analyze ./replays --json relatorio.json
 
 # 3. detección de cuentas durante la partida (necesita -condebug en CS2)
-csradar config --steam-key TUCLAVE
+csradar config --steam-key
+# Introduce la clave en el prompt oculto.
 csradar watch            # escribe `status` en la consola del juego
 
 # 4. riesgo de una cuenta suelta
@@ -918,8 +610,9 @@ csradar ingest partida.jsonl --game rocket_league
 
 # 7. en vivo, por fuentes oficiales
 csradar realtime --install-gsi "...\game\csgo\cfg"
+# Un token local aleatorio se guarda en la configuracion privada. Reinstale tras actualizar.
 csradar realtime --gsi --log console.log
-csradar realtime --udp 0.0.0.0:27500          # servidor dedicado tuyo
+csradar realtime --udp 0.0.0.0:27500 --udp-source IP_DEL_SERVIDOR          # servidor dedicado tuyo
 ```
 
 ### Automatización & Aprendizaje (referencia rápida)
@@ -971,7 +664,7 @@ flowchart LR
 
 </details>
 
-## 📊 Métricas & Monitoreo
+## 📊 Métricas & Monitorización
 
 <details>
 <summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
@@ -1033,24 +726,347 @@ Por eso la salida lista **round y tick** de cada evidencia. Mira el momento en l
 
 </details>
 
+### 🛠️ Stack Tecnológica
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+| Capa | Tecnología | Propósito |
+|------|-----------|-----------|
+| 🧠 **Lenguaje** | Python 3.10+ (probado en 3.14) | Todo |
+| 📦 **Instalación base** | Pura stdlib | `pip install -e .` — el modo sintético funciona sin extras |
+| 🎮 **Parsing de demo** | demoparser2 0.42 (polars) | Leer `.dem` de verdad; el adaptador acepta polars y pandas |
+| 🗄️ **Almacenamiento** | SQLite | Sin servidor, sin infraestructura |
+| 📄 **Informes** | HTML de archivo único autocontenido | Sin CDN, sin fuente remota; abre dentro de un año y no filtra nada |
+| 🧠 **ML** | Regresión logística en Python puro | Auditable de una sentada; rechaza por debajo del mínimo de muestra |
+| 🏗️ **Replay de osu!** | LZMA "alone" de la stdlib | Lector/escritor nativo de `.osr` con **cero dependencias** |
+| 🔌 **Red** | `urllib` para la Steam API | Sin dependencia de `requests` |
+| 🎲 **Datos sintéticos** | `demo/synthetic.py` | Partidas con cheaters conocidos, para pruebas y selftest |
+
 ---
 
-<div align="center">
+</details>
+
+### 🎮 Cobertura por Juego & Escaneo de Launchers
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+**541 juegos catalogados.** `csradar games` clasifica cada uno en cuatro niveles, y el nivel determina qué señales corren:
+
+| nivel | qué existe | señales disponibles |
+|---|---|---|
+| **completo** | replay con ángulo de visión por tick | todas |
+| **posicional** | posiciones por tick, sin mira | parciales |
+| **eventos** | solo kills y rounds | ritmo de kills (débil) |
+| **cuenta** | ningún replay legible | solo riesgo de cuenta y ban retroactivo |
+
+Distribución actual: **51 completo, 11 posicional, 167 eventos, 312 cuenta.**
+
+CS2 y osu! son los únicos con adaptador **nativo**. Todo el resto de nivel completo llega por conversor externo + `csradar ingest`, y son muchos: la familia GoldSrc entera (CS 1.6, CS:S, Condition Zero, TFC, DoD, HLDM, Ricochet, Deathmatch Classic), la familia id tech (Quake 1/2/3/4, QuakeWorld, DOOM, OpenArena, Xonotic, Warsow, Urban Terror, RTCW, Wolf:ET, SoF2, Jedi Academy, Call of Duty 2 y 4), los Cube (Sauerbraten, Red Eclipse, AssaultCube), Unreal Tournament 99/2004, Teeworlds/DDNet, TF2 y Rocket League. Esos formatos graban el comando de entrada por cuadro — y el comando incluye el ángulo de visión, que es exactamente lo que los detectores de mira necesitan.
+
+Posicional: Dota, Deadlock, osu!/osu!lazer, Trackmania, World of Tanks/Warships, UT3, CS2D, Beat Saber y el `.replay` local de Fortnite. Eventos: servidor dedicado Source y GoldSrc (con una entrada genérica para cualquier juego de cada motor), Siege, los RTS de Relic y de Blizzard, Rust, Squad, Arma, DayZ, ARK, WoW, PlanetSide, EVE, Killing Floor, Sandstorm, Battlefield 3/4/Hardline vía RCON de servidor comunitario, FiveM/SA-MP/MTA y el grupo de supervivencia con RCON.
+
+VALORANT, Apex, CoD, Overwatch, Tarkov, Roblox y compañía quedan en **cuenta** — no por pereza, sino porque la industria cerró los replays justamente para dificultar el cheat, y el efecto secundario es cerrar también el análisis independiente. Dos pruebas lo fijan: ningún juego con anticheat en kernel puede prometer más que `cuenta`, y ningún juego puede declarar nivel completo/posicional sin nombrar el adaptador o el conversor que entrega el dato.
+
+Si el juego exporta replay o log en cualquier formato, conviértelo y alimenta el formato de ingestión (`csradar games --spec`): JSON, JSONL o CSV. Lo que proporciones determina qué corre — sin `pitch`/`yaw` por tick las señales de mira simplemente no se ejecutan, y el informe dice en la primera línea lo que quedó fuera. Un score bajo en una fuente pobre no significa jugador limpio, y el programa lo repite en la salida para que no te engañes.
 
 ---
 
-### 📡 cs-cheat-radar
+</details>
 
-*Replays, logs de servidor y APIs públicas — sin tocar el proceso de ningún juego.*
+### 📋 Scanners de Launcher (23)
 
-[![Python](https://img.shields.io/badge/Powered%20by-Python%203.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)]()
-[![Juegos](https://img.shields.io/badge/541%20Juegos-4%20Niveles-FF6B35?style=flat-square&logo=gamepad&logoColor=white)]()
-[![Plataformas](https://img.shields.io/badge/16%20Plataformas%20%2F%206%20sin%20clave-8B5CF6?style=flat-square&logo=radar&logoColor=white)]()
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
 
-<br/>
+`csradar scan` enumera los títulos instalados, cada uno con su propio formato:
 
+| plataforma | cómo |
+|---|---|
+| Steam | `libraryfolders.vdf` + `appmanifest_*.acf` (parser de KeyValues propio) |
+| Epic | manifiestos `.item` JSON |
+| Legendary/Heroic | `installed.json` (cliente Epic alternativo, Linux) |
+| GOG Galaxy | registro + `galaxy-2.0.db` (SQLite, solo lectura) |
+| Xbox / Game Pass | `.GamingRoot` en la raíz de los discos + `AppxManifest.xml` |
+| Battle.net | `Battle.net.config` (JSON) |
+| Riot | `RiotClientInstalls.json` |
+| EA / Origin | `LocalContent` + `EA Desktop/InstallData` |
+| Ubisoft | registro del Ubisoft Launcher |
+| Rockstar | registro de Rockstar Games |
+| Amazon Games | `GameInstallInfo.sqlite` |
+| itch.io | `butler.db` (SQLite) |
+| Lutris | `pga.db` (SQLite, Linux) |
+| Heroic | `installed.json` de Epic, GOG y Amazon |
+| Meta / Oculus | manifiestos JSON + `Oculus/Software` (catálogo VR) |
+| Wargaming | `preferences.xml` del Game Center |
+| Minecraft | existencia de `.minecraft` — el launcher no guarda inventario |
+| Roblox | `Roblox/Versions` |
+| atajos no-Steam | `shortcuts.vdf` (VDF **binario**, parser propio) |
+| Flatpak | `/var/lib/flatpak/app` y el del usuario (Linux) |
+| Snap | `/snap` (Linux) |
+| carpetas conocidas | Riot, Battlestate, HoYoPlay, Nexon, NCSOFT, Garena, NetEase, Oculus, Epic, EA |
+| registro Uninstall | red de seguridad para todo lo que tiene desinstalador |
+
+> [!NOTE]
+> Steam también se busca en las rutas de Linux y macOS. Un scanner que se rompe (launcher corrupto, base bloqueada, permiso denegado) no tumba el escaneo: el error queda registrado y el resto continúa.
+
+---
+
+</details>
+
+### 📉 Juego Fuera de la Lista
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+> Fusionado en la sección de cobertura — ver [Cobertura por Juego](#-cobertura-por-juego--escaneo-de-launchers) y [Conversores](#-conversores--trayendo-otros-juegos). El formato de ingestión (`csradar games --spec`, `csradar ingest`) acepta JSON, JSONL o CSV; cada conversor declara solo las capacidades que el dato realmente sostiene.
+
+---
+
+</details>
+
+### 🕒 Fuentes de Tiempo Real — Cuatro Feeds Oficiales
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+En vivo, el programa mantiene el roster, dispara la detección de cuenta de cada jugador en cuanto aparece, y ejecuta la señal de ritmo de kills cuando hay log de servidor. **El análisis de mira no corre en vivo** — el ángulo de visión de los otros jugadores no está en ninguna fuente oficial. Al terminar la partida, analiza la demo.
+
+| fuente | qué entrega | exige |
+|---|---|---|
+| `--udp HOST:PUERTO --udp-source IP_DEL_SERVIDOR` | eventos completos en vivo | servidor dedicado **tuyo** (`logaddress_add`) |
+| `--log archivo` | lo mismo, leyendo el log en disco | acceso al log |
+| `--gsi` | marcador, round, roster al observar | `-condebug` no; config del GSI (`--install-gsi`) |
+| `--rcon HOST:PUERTO` (solicita la contraseña sin eco; RCON no cifra el tráfico, use red confiable) | `status` periódico | tu servidor |
+
+> [!IMPORTANT]
+> Una limitación honesta del GSI: el bloque `allplayers` solo viene cuando estás mirando/observando. En una partida normal entrega solo a tu propio jugador. No hay contorno oficial, y el no oficial es exactamente lo que este proyecto se niega a hacer.
+
+---
+
+</details>
+
+### 🧭 Las Señales — Detectores de Mira & Comportamiento
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+| señal | qué mide | por qué es específica |
+|---|---|---|
+| `snap` | la mira sale de >12° y llega a <2,5° en pocos ticks | exige también **ausencia de overshoot** y **estabilidad después de trabar**. Un flick humano rápido cruza esa distancia en un tick a 64 Hz, así que la transición sola no distingue nada |
+| `jitter` | desviación estándar del error angular después de trabar | el humano oscila; la corrección por software queda plana |
+| `reaction` | tiempo entre que el objetivo aparece y el primer disparo | solo se mide cuando el jugador estaba **sosteniendo un ángulo**. Si él mismo giró hasta el objetivo, la "entrada al FOV" es obra suya y el tiempo no significa nada |
+| `tracking` | la mira sigue a un enemigo lejano sin disparar | exige que el **ángulo hacia el objetivo haya cambiado** durante el episodio. Sin eso contaríamos crosshair placement, que es lo que un buen jugador hace a propósito |
+| `prefire` | la mira ya pegada al objetivo 0,5 s y 1 s antes de la kill | no depende de "entrada al FOV", que nunca pasa para quien ve al enemigo todo el tiempo |
+| `recoil` | error medio **y** dispersión bajos a lo largo de una ráfaga | compensar bien es habilidad entrenable, así que "compensó bien" no es señal. Lo que delata es la *forma*: el humano corrige en ciclo (erra, tira de más, corrige); el software resta un vector y el error queda plano |
+| `movement` | la mira salta y **regresa** al ángulo de origen en 1–2 ticks | el "silent aim". El tamaño del salto casi no importa — lo que delata es la precisión del regreso. Nadie gira 40° y vuelve al mismo ángulo con medio grado de error |
+| `context` | kills a través de humo, pared, sin mirar | cada tasa aislada tiene explicación inocente; la señal solo crece cuando dos categorías suben juntas. Necesita las flags por kill, que hoy solo entrega CS2 |
+| `tremor` | ausencia del micro-temblor de la mano en la trayectoria del cursor (2D) | la mano humana nunca dibuja una curva limpia; la interpolación de aim assist, sí. Mide el jerk normalizado por la velocidad, y solo donde hay movimiento |
+| `cursor_jump` | salto de cursor seguido de parada (2D) | la mano no se teletransporta; el software que reposiciona el cursor, sí |
+| `key_timing` | dispersión de la duración de los clics cerca de cero (2D) | relax presiona con regularidad de máquina incluso cuando la media parece plausible |
+| `burst` | multikill demasiado comprimido e intervalos demasiado regulares | **débil.** Es la única que sobrevive sin ángulo de visión. Un ace de AWP legítimo produce el mismo patrón, y el log de servidor tiene resolución de 1 segundo. Cuando es la única señal disponible, el score se limita a 60 |
+
+**HS% y K/D no entran al score.** Apuntan a gente buena, no a cheaters. El score final es el promedio ponderado de las señales, con peso reducido para señales sin muestra suficiente y un bono pequeño cuando dos señales independientes son fuertes a la vez.
+
+---
+
+</details>
+
+### 🎵 osu! — Segundo Adaptador Nativo
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+El `.osr` es formato público y usa LZMA "alone", que viene en la stdlib — así que este adaptador **no tiene dependencia alguna**. Lee la posición del cursor a ~60 Hz y el estado de las teclas cuadro a cuadro: el dato de entrada más crudo que cualquier juego distribuye públicamente.
+
+```bash
+csradar analyze replay.osr
 ```
-"Cola de priorización, nunca veredicto."
+
+Como no hay enemigo ni ángulo de visión, corre una familia propia de detectores 2D (`tremor`, `cursor_jump`, `key_timing`) y los 3D quedan fuera — el mismo mecanismo de capacidad de siempre. Nada aquí mira la precisión de notas: sin el beatmap no hay forma de saber qué era lo correcto, y adivinarlo produciría una acusación basada en nada.
+
+---
+
+</details>
+
+### 🔁 Conversores — Trayendo Otros Juegos
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+Escribir un parser binario por juego no escala, y para la mayoría ni siquiera hay replay legible. Lo que escala es convertir la salida de las herramientas que ya existen:
+
+```bash
+csradar convert --from pubg telemetria.json --analyze
+csradar convert --from r6 partida.json --analyze
+csradar convert --from map dados.json --spec meu_mapa.json --analyze
+csradar convert --example-spec      # esqueleto del mapeo
 ```
 
-</div>
+El modo `map` es el importante: un archivo de reglas de diez líneas conecta **cualquier** JSON al formato interno, sin código nuevo. La sintaxis de ruta tiene `a.b.c`, `a[]` para iterar listas y `$parent.campo` para alcanzar el objeto de arriba — porque el número del frame casi siempre está un nivel por encima del jugador.
+
+Cada conversor declara solo las capacidades que el dato realmente sostiene. La telemetría de PUBG, por ejemplo, cubre a todos los jugadores de la partida pero **no trae dirección de mira**, y `LogPlayerPosition` se muestrea cada ~10 segundos — así que entra como `eventos`, y los detectores de mira no corren.
+
+---
+
+</details>
+
+### 🌐 Plataformas de Etiqueta (16)
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+**16 plataformas, seis de ellas sin ninguna clave:**
+
+| plataforma | qué entrega | clave |
+|---|---|---|
+| FACEIT | bans propios de CS, elo, edad de la cuenta | sí |
+| Battlemetrics | bans agregados de servidores comunitarios | sí |
+| PUBG | telemetría pública de la partida (se vuelve ingestión) | sí |
+| Steam Community | `vacBanned` del perfil XML — VAC **sin clave de Steam** | **no** |
+| OpenDota | perfil y partidas de Dota 2 | **no** |
+| gametools | estadísticas de Battlefield (headshot %) | **no** |
+| Lichess | `tosViolation`: etiqueta explícita de trampa | **no** |
+| Chess.com | cuenta cerrada por *fair play* | **no** |
+| Riot | resuelve Riot ID en PUUID (Riot no publica bans) | sí |
+| Bungie | perfiles de Destiny 2 vinculados | sí |
+| Wargaming | cuenta de WoT/WoWs (desaparición = señal débil) | sí |
+| ballchasing | replays públicos de Rocket League | sí |
+| osu! | perfil; la cuenta restringida desaparece de la API | sí |
+| OpenXBL | gamertag, gamerscore, catálogo de Xbox | sí |
+| Tracker Network | perfil y estadísticas de CS2/VALORANT/etc. | sí |
+| RuneScape | hiscores OSRS/RS3: presencia y nivel de la cuenta | **no** |
+
+FACEIT banea por cuenta propia y suele ser más rápida que el VAC; Battlemetrics agrega bans de servidores comunitarios, que es el único castigo real en varios juegos de supervivencia. Lichess y Chess.com son las únicas que publican la etiqueta de trampa directa, sin clave — el `recheck` del VAC, gratis. Y el perfil XML de Steam da `vacBanned` sin clave alguna, lo que saca del cero a quien todavía no pidió clave de API. Todas son etiqueta independiente del VAC.
+
+`csradar risk --cross` fusiona las que aceptan SteamID en un solo perfil. El riesgo externo **no se suma** al local: se queda el mayor de los dos, y cada motivo aparece con la fuente entre corchetes. Sumar convertiría dos sospechas débiles en una certeza falsa.
+
+---
+
+</details>
+
+### 🧠 Aprendiendo los Pesos
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+Los pesos por defecto son una suposición informada. Después de unos cientos de partidas con `recheck` corriendo, se puede medir:
+
+```bash
+csradar train              # muestra coeficientes y métricas
+csradar train --apply      # sustituye los pesos adivinados por los aprendidos
+```
+
+Regresión logística en Python puro, auditable de una sentada. Lo que está codificado en ella:
+
+- **peso de clase** — sin esto el gradiente ignora a los positivos;
+- **división por jugador**, nunca por observación — el mismo jugador aparece en varias partidas, y dividir por observación haría que el modelo memorizara personas en vez de aprender comportamiento;
+- **rechazo explícito** por debajo de 60 jugadores y 15 baneados — por debajo de eso, el número de precisión que mostrara sería mentira;
+- métricas por jugador, con AUC, y el aviso de que negativo es "aún no baneado".
+
+---
+
+</details>
+
+### 📊 Calibración con tu Propia Base
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+Los umbrales por defecto son suposición del autor. **Tus datos son la referencia honesta:**
+
+```bash
+csradar calibrate            # percentiles de cada señal en TU base
+csradar calibrate --apply    # adopta el umbral derivado del percentil 99
+```
+
+Si una señal tiene mediana alta en tu base, no está detectando trampa — está detectando tu juego, tu tickrate o un sesgo del detector. El comando avisa cuando pasa eso.
+
+---
+
+</details>
+
+### 🔁 Reincidencia y Grupos
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+```bash
+csradar recurring            # quién puntúa alto de forma consistente
+csradar history STEAMID      # trayectoria de un jugador entre partidas
+csradar explain STEAMID      # razonamiento completo en una partida
+csradar rings                # jugadores que aparecen siempre juntos
+```
+
+Un score alto en una partida es ruido; el mismo jugador alto en cinco partidas es otra cosa. `recurring` trae una columna de **consistencia**: cerca de 1 significa puntuar alto siempre, cerca de 0 significa que un pico aislado jaló el promedio.
+
+`rings` no prueba nada por sí solo — los amigos juegan juntos. Lo que importa es un grupo fijo en el que varios puntúan alto.
+
+---
+
+</details>
+
+### 🤝 Intercambiando Etiquetas con Otras Personas
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+Este es el verdadero cuello de botella de trabajar solo: el cheater es una clase rara, y llegar a los 15 baneados que exige el entrenamiento lleva cientos de partidas y meses de espera. Dos o tres personas intercambiando características llegan mucho antes.
+
+```bash
+csradar share --export dataset.json
+csradar share --inspect recebido1.json recebido2.json
+csradar share --train-with recebido1.json recebido2.json
+```
+
+El archivo exportado **no contiene** SteamID, nombre, mapa ni nombre de demo — solo los valores de las señales y la etiqueta. El SteamID se vuelve HMAC con sal aleatoria; sin sal, el hash no protegería nada, porque el espacio de SteamID es lo bastante pequeño como para ser barrido por fuerza bruta.
+
+---
+
+</details>
+
+### 🧩 Plugins — Detectores Propios, sin Tocar el Núcleo
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+```bash
+csradar plugins --init                    # crea la carpeta y un ejemplo
+csradar analyze demo.dem --plugins
+```
+
+Un plugin es un `.py` con `REQUIRES`, `PRODUCES` y `analyze(...)` — el mismo contrato que los detectores internos, así que un plugin que madura se puede mover al núcleo sin reescribirlo. Pasa por la misma comprobación de capacidad, y un plugin que se rompe no tumba el análisis: el error se vuelve una señal propia y el resto continúa.
+
+Cargar un plugin ejecuta el archivo — inevitable en Python. Por eso la carga es explícita (`--plugins`), nunca automática.
+
+---
+
+</details>
+
+### ⚙️ Automatización
+
+<details>
+<summary>▶️ <strong>Haz clic para expandir / contraer esta sección</strong></summary>
+
+```bash
+csradar selftest             # separación honesto/cheater en ~30 s
+csradar daemon ~/replays --auto-watch --html ./relatorios
+csradar watchlist --add STEAM_1:0:12345 --reason "3 partidas sospechosas"
+csradar watchlist
+csradar analyze demo.dem --html relatorio.html --watch-hits
+csradar doctor
+csradar prune --keep 500 --confirm
+```
+
+`selftest` existe para el mantenedor: después de tocar un detector, en treinta segundos responde si el cambio mejoró o estropeó las cosas, sin necesidad de leer la salida de pruebas unitarias.
+
+`prune` nunca descarta historial de ban ni a quien está en la watchlist — es exactamente ese historial el que vale más con el tiempo.
+
+El `daemon` vigila la carpeta y analiza lo que aparezca, esperando antes a que el archivo deje de crecer (una demo descargándose tiene un tamaño distinto del final). La `watchlist` avisa cuando un sospechoso reaparece — así es como alguien se convierte en caso: no por una partida, sino por reincidencia.
+
+El informe HTML es un solo archivo, sin CDN y sin fuente remota: abre dentro de un año y no filtra a ningún servidor a quién estás analizando.
+
+---
+
+</details>
