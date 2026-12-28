@@ -13,12 +13,20 @@ quando a chave nao existe, em vez de silenciosamente devolver vazio.
 from __future__ import annotations
 
 import json
+import gzip
+import io
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from urllib.parse import urlsplit
+
+from .private_files import write_private
 
 USER_AGENT = "cs-cheat-radar/3.0"
+MAX_API_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_TELEMETRY_BYTES = 64 * 1024 * 1024
+MAX_TELEMETRY_COMPRESSED_BYTES = 64 * 1024 * 1024
 
 
 class PlatformError(RuntimeError):
@@ -58,7 +66,13 @@ class _Client:
         req = urllib.request.Request(url, headers=self._headers())
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return resp.read()
+                raw = resp.read(MAX_API_RESPONSE_BYTES + 1)
+                if len(raw) > MAX_API_RESPONSE_BYTES:
+                    raise PlatformError(
+                        f"{self.name}: resposta excede 16 MiB")
+                return raw
+        except PlatformError:
+            raise
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
                 raise PlatformError(
@@ -98,7 +112,7 @@ class FaceitClient(_Client):
         if not api_key:
             raise PlatformError(
                 "chave da FACEIT ausente. Pegue em developers.faceit.com e "
-                "rode: csradar config --faceit-key SUACHAVE"
+                "rode: csradar config --faceit-key (digite no prompt oculto)"
             )
         super().__init__(api_key, timeout)
 
@@ -177,7 +191,8 @@ class BattlemetricsClient(_Client):
         if not self.api_key:
             raise PlatformError(
                 "Battlemetrics exige token. Gere em battlemetrics.com "
-                "(Developers) e rode: csradar config --battlemetrics-key TOKEN"
+                "(Developers) e rode: csradar config --battlemetrics-key "
+                "(digite no prompt oculto)"
             )
         data = self._get(
             "/bans",
@@ -224,7 +239,7 @@ class PubgClient(_Client):
         if not api_key:
             raise PlatformError(
                 "chave da PUBG ausente. Pegue em developer.pubg.com e rode: "
-                "csradar config --pubg-key SUACHAVE"
+                "csradar config --pubg-key (digite no prompt oculto)"
             )
         super().__init__(api_key, timeout, min_interval=6.5)  # 10 req/min
         self.shard = shard
@@ -255,23 +270,43 @@ class PubgClient(_Client):
         return None
 
     def download_telemetry(self, url: str, out_path) -> str:
-        from pathlib import Path
+        _validate_telemetry_url(url)
 
         req = urllib.request.Request(
             url, headers={"User-Agent": USER_AGENT,
                           "Accept-Encoding": "gzip"})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                raw = resp.read()
-                if resp.headers.get("Content-Encoding") == "gzip":
-                    import gzip
-
-                    raw = gzip.decompress(raw)
+                _validate_telemetry_url(resp.geturl())
+                compressed = resp.read(MAX_TELEMETRY_COMPRESSED_BYTES + 1)
+                if len(compressed) > MAX_TELEMETRY_COMPRESSED_BYTES:
+                    raise PlatformError("PUBG: telemetria comprimida excede 64 MiB")
+                if resp.headers.get("Content-Encoding", "").lower() == "gzip":
+                    with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
+                        raw = stream.read(MAX_TELEMETRY_BYTES + 1)
+                else:
+                    raw = compressed
+                if len(raw) > MAX_TELEMETRY_BYTES:
+                    raise PlatformError("PUBG: telemetria descomprimida excede 64 MiB")
+        except PlatformError:
+            raise
         except urllib.error.URLError as exc:
             raise PlatformError(f"PUBG: falha ao baixar telemetria ({exc})") from exc
-        out = Path(out_path)
-        out.write_bytes(raw)
+        out = write_private(out_path, raw.decode("utf-8", errors="replace"))
         return str(out)
+
+
+def _validate_telemetry_url(url: str) -> None:
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        port = parsed.port
+    except ValueError as exc:
+        raise PlatformError("PUBG: URL de telemetria invalida") from exc
+    if (parsed.scheme != "https" or parsed.username or parsed.password
+            or (port is not None and port != 443)
+            or not (host == "pubg.com" or host.endswith(".pubg.com"))):
+        raise PlatformError("PUBG: URL fora do dominio HTTPS oficial")
 
 
 # ------------------------------------------------------- Steam Community
@@ -384,14 +419,17 @@ class RiotClient(_Client):
     """
 
     name = "Riot"
+    REGIONS = {"americas", "europe", "asia", "sea"}
 
     def __init__(self, api_key: str, region: str = "americas",
                  timeout: float = 15.0):
         if not api_key:
             raise PlatformError(
                 "chave da Riot ausente. Pegue em developer.riotgames.com e "
-                "rode: csradar config --riot-key SUACHAVE"
+                "rode: csradar config --riot-key (digite no prompt oculto)"
             )
+        if region not in self.REGIONS:
+            raise PlatformError("regiao Riot invalida")
         super().__init__(api_key, timeout, min_interval=1.3)  # 20 req / 1s
         self.region = region
         self.base = f"https://{region}.api.riotgames.com"
@@ -434,7 +472,7 @@ class BungieClient(_Client):
         if not api_key:
             raise PlatformError(
                 "chave da Bungie ausente. Pegue em bungie.net/developer e "
-                "rode: csradar config --bungie-key SUACHAVE"
+                "rode: csradar config --bungie-key (digite no prompt oculto)"
             )
         super().__init__(api_key, timeout)
 
@@ -482,7 +520,7 @@ class WargamingClient(_Client):
             raise PlatformError(
                 "application_id da Wargaming ausente. Pegue em "
                 "developers.wargaming.net e rode: "
-                "csradar config --wargaming-key SEUID"
+                "csradar config --wargaming-key (digite no prompt oculto)"
             )
         super().__init__(api_key, timeout)
         tld = self.REGIONS.get(region, "eu")
@@ -524,7 +562,7 @@ class BallchasingClient(_Client):
         if not api_key:
             raise PlatformError(
                 "chave do ballchasing ausente. Pegue em ballchasing.com/upload "
-                "e rode: csradar config --ballchasing-key SUACHAVE"
+                "e rode: csradar config --ballchasing-key (digite no prompt oculto)"
             )
         super().__init__(api_key, timeout)
 
@@ -606,7 +644,7 @@ class OsuClient(_Client):
         if not api_key:
             raise PlatformError(
                 "chave da osu! ausente. Pegue em osu.ppy.sh/p/api e rode: "
-                "csradar config --osu-key SUACHAVE"
+                "csradar config --osu-key (digite no prompt oculto)"
             )
         super().__init__(api_key, timeout)
 
@@ -650,7 +688,7 @@ class OpenXblClient(_Client):
         if not api_key:
             raise PlatformError(
                 "chave do OpenXBL ausente. Pegue em xbl.io e rode: "
-                "csradar config --openxbl-key SUACHAVE"
+                "csradar config --openxbl-key (digite no prompt oculto)"
             )
         super().__init__(api_key, timeout)
 
@@ -755,7 +793,7 @@ class TrackerClient(_Client):
             raise PlatformError(
                 "chave da tracker.gg ausente. Crie um app em "
                 "tracker.gg/developers e rode: "
-                "csradar config --tracker-key SUACHAVE"
+                "csradar config --tracker-key (digite no prompt oculto)"
             )
         super().__init__(api_key, timeout)
 

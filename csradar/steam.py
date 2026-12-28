@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 
 BASE = "https://api.steampowered.com"
+MAX_API_RESPONSE_BYTES = 16 * 1024 * 1024
 CS2_APPID = 730
 STEAM64_BASE = 76561197960265728
 
@@ -69,7 +70,7 @@ class SteamClient:
             raise SteamError(
                 "chave da Steam Web API ausente. Pegue em "
                 "https://steamcommunity.com/dev/apikey e exporte STEAM_API_KEY, "
-                "ou rode: csradar config --steam-key SUACHAVE"
+                "ou rode: csradar config --steam-key"
             )
         self.api_key = api_key
         self.timeout = timeout
@@ -83,7 +84,12 @@ class SteamClient:
         req = urllib.request.Request(url, headers={"User-Agent": "cs-cheat-radar/1.0"})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return json.loads(resp.read().decode("utf-8"))
+                raw = resp.read(MAX_API_RESPONSE_BYTES + 1)
+                if len(raw) > MAX_API_RESPONSE_BYTES:
+                    raise SteamError("resposta da Steam excede 16 MiB")
+                return json.loads(raw.decode("utf-8"))
+        except SteamError:
+            raise
         except urllib.error.HTTPError as exc:
             if exc.code == 403:
                 raise SteamError("chave da Steam rejeitada (403)") from exc
